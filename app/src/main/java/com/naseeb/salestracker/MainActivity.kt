@@ -1,6 +1,8 @@
 package com.naseeb.salestracker
 
 import android.graphics.Color
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -8,6 +10,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -53,6 +56,9 @@ class MainActivity : AppCompatActivity() {
     )
 
     private var pendingCsvExport: PendingCsvExport? = null
+    private var isRevertingTabSelection = false
+    private var pendingLeaveAction: (() -> Unit)? = null
+    private var pendingActionAfterSave: (() -> Unit)? = null
 
     private var alertDismissRunnable: Runnable? = null
     private val alertHandler = Handler(Looper.getMainLooper())
@@ -125,6 +131,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         setupViewPagerAndTabs()
+        setupUnsavedOverlay()
+        setupBackNavigation()
         observeEvents()
         observeUiState()
     }
@@ -169,7 +177,33 @@ class MainActivity : AppCompatActivity() {
 
         binding.tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab?) {
-                tab?.position?.let { viewModel.selectTab(it) }
+                if (isRevertingTabSelection) {
+                    updateTabStyles()
+                    return
+                }
+                val targetIndex = tab?.position ?: return
+                val currentState = viewModel.uiState.value
+                if (currentState.activeTab == 0 && targetIndex != 0) {
+                    if (viewModel.hasUnsavedChanges()) {
+                        binding.tabLayout.post {
+                            if (isFinishing || isDestroyed) return@post
+                            isRevertingTabSelection = true
+                            binding.tabLayout.getTabAt(0)?.select()
+                            binding.viewPager.setCurrentItem(0, false)
+                            isRevertingTabSelection = false
+                            updateTabStyles()
+                            showUnsavedChangesOverlay {
+                                viewModel.selectTab(targetIndex)
+                            }
+                        }
+                        return
+                    } else if (currentState.formState.isEditing) {
+                        viewModel.cancelEdit()
+                    }
+                }
+                if (currentState.activeTab != targetIndex) {
+                    viewModel.selectTab(targetIndex)
+                }
                 updateTabStyles()
             }
             override fun onTabUnselected(tab: TabLayout.Tab?) {
@@ -181,20 +215,97 @@ class MainActivity : AppCompatActivity() {
         updateTabStyles()
     }
 
+    private fun setupUnsavedOverlay() {
+        binding.flUnsavedOverlay.setOnClickListener {
+            hideUnsavedChangesOverlay()
+        }
+        binding.cardUnsavedWarning.setOnClickListener {
+            // Consume clicks inside the card so tapping it doesn't dismiss the overlay.
+        }
+        binding.btnUnsavedKeepEditing.setOnClickListener {
+            hideUnsavedChangesOverlay()
+        }
+        binding.btnUnsavedDiscard.setOnClickListener {
+            val action = pendingLeaveAction
+            hideUnsavedChangesOverlay()
+            viewModel.cancelEdit()
+            action?.invoke()
+        }
+        binding.btnUnsavedSave.setOnClickListener {
+            pendingActionAfterSave = pendingLeaveAction
+            pendingLeaveAction = null
+            binding.flUnsavedOverlay.visibility = View.GONE
+            viewModel.submitEntry()
+        }
+    }
+
+    private fun showUnsavedChangesOverlay(onProceed: () -> Unit) {
+        pendingLeaveAction = onProceed
+        binding.flUnsavedOverlay.alpha = 0f
+        binding.flUnsavedOverlay.visibility = View.VISIBLE
+        binding.flUnsavedOverlay.animate()
+            .alpha(1f)
+            .setDuration(160)
+            .start()
+    }
+
+    private fun hideUnsavedChangesOverlay() {
+        pendingLeaveAction = null
+        pendingActionAfterSave = null
+        binding.flUnsavedOverlay.visibility = View.GONE
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.flUnsavedOverlay.visibility == View.VISIBLE) {
+                    hideUnsavedChangesOverlay()
+                    return
+                }
+                val state = viewModel.uiState.value
+                if (state.activeTab == 0 && viewModel.hasUnsavedChanges()) {
+                    showUnsavedChangesOverlay { finish() }
+                    return
+                }
+                if (state.activeTab == 0 && state.formState.isEditing) {
+                    viewModel.cancelEdit()
+                    return
+                }
+                if (state.activeTab != 0) {
+                    viewModel.selectTab(0)
+                    return
+                }
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        })
+    }
+
     private fun observeEvents() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.events.collect { event ->
                     when (event) {
                         is UiEvent.ShowToast -> {
+                            if (event.type != ToastType.SUCCESS) {
+                                pendingActionAfterSave = null
+                            }
                             showCenteredAlert(event.message, event.type)
                         }
                         is UiEvent.SwitchTab -> {
-                            binding.viewPager.currentItem = event.tabIndex
+                            if (binding.viewPager.currentItem != event.tabIndex) {
+                                binding.viewPager.currentItem = event.tabIndex
+                            }
                         }
                         is UiEvent.ExportCsv -> {
                             pendingCsvExport = PendingCsvExport(event.entries, event.financeOptions)
                             createCsvLauncher.launch(event.filename)
+                        }
+                        is UiEvent.ShareWhatsApp -> shareWhatsApp(event.reportText)
+                        is UiEvent.EntrySaved -> {
+                            val action = pendingActionAfterSave
+                            pendingActionAfterSave = null
+                            action?.invoke()
                         }
                         is UiEvent.ScrollToTop -> {
                             // Handled by AddEntryFragment
@@ -205,16 +316,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun shareWhatsApp(reportText: String) {
+        fun sendIntent(packageName: String? = null) = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, reportText)
+            packageName?.let(::setPackage)
+        }
+        for (packageName in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                startActivity(sendIntent(packageName))
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Try WhatsApp Business, then the system chooser.
+            }
+        }
+        try {
+            startActivity(Intent.createChooser(sendIntent(), getString(R.string.share_chooser_title)))
+        } catch (_: ActivityNotFoundException) {
+            showCenteredAlert(getString(R.string.share_no_apps), ToastType.WARNING)
+        }
+    }
+
     private fun observeUiState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState
-                    .map { it.activeTab }
+                    .map { it.activeTab to it.formState }
                     .distinctUntilChanged()
-                    .collect { activeTab ->
+                    .collect { (activeTab, _) ->
                         if (binding.viewPager.currentItem != activeTab) {
                             binding.viewPager.currentItem = activeTab
                         }
+                        binding.viewPager.isUserInputEnabled = !(activeTab == 0 && viewModel.hasUnsavedChanges())
                     }
             }
         }

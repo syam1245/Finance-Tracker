@@ -3,9 +3,11 @@ package com.naseeb.salestracker.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.naseeb.salestracker.data.csv.CsvCodec
+import com.naseeb.salestracker.data.csv.WhatsAppReportFormatter
 import com.naseeb.salestracker.data.model.AppSettings
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.data.model.SalesEntryValidator
+import com.naseeb.salestracker.data.model.SaleItem
 import com.naseeb.salestracker.data.repo.DeleteResult
 import com.naseeb.salestracker.data.repo.ImportResult
 import com.naseeb.salestracker.data.repo.SalesRepository
@@ -41,6 +43,8 @@ sealed interface UiEvent {
         val financeOptions: List<String>,
         val filename: String
     ) : UiEvent
+    data class ShareWhatsApp(val reportText: String) : UiEvent
+    data object EntrySaved : UiEvent
     data object ScrollToTop : UiEvent
 }
 
@@ -50,13 +54,29 @@ data class FormState(
     val shop: String = "",
     val cd: String = "",
     val mobile: String = "",
-    val financeMap: Map<String, String> = emptyMap()
+    val financeMap: Map<String, String> = emptyMap(),
+    val items: List<SaleItem> = emptyList(),
+    val focusedItemId: String? = null
 ) {
     val totalCount: Int
-        get() = (cd.toIntOrNull() ?: 0) + (mobile.toIntOrNull() ?: 0)
+        get() = if (items.isNotEmpty()) items.sumOf { it.quantity }
+        else (cd.toIntOrNull() ?: 0) + (mobile.toIntOrNull() ?: 0)
 
     val totalFinance: Int
-        get() = financeMap.values.sumOf { it.toIntOrNull() ?: 0 }
+        get() = if (items.isNotEmpty()) items
+            .filter { it.paymentMethod == SaleItem.PAYMENT_FINANCE }
+            .sumOf { it.quantity }
+        else financeMap.values.sumOf { it.toIntOrNull() ?: 0 }
+
+    val totalSalesValue: Long
+        get() = items.sumOf { it.lineTotal }
+
+    val readyCashCount: Int
+        get() = items.filter { it.paymentMethod == SaleItem.PAYMENT_READY_CASH }.sumOf { it.quantity }
+
+    fun financeCount(provider: String): Int = items
+        .filter { it.paymentMethod == SaleItem.PAYMENT_FINANCE && it.financeProvider.equals(provider, ignoreCase = true) }
+        .sumOf { it.quantity }
 
     val isEditing: Boolean
         get() = id != null
@@ -72,6 +92,7 @@ private data class FilterResult(
 
 data class SalesUiState(
     val entries: List<SalesEntry> = emptyList(),
+    val deletedEntries: List<SalesEntry> = emptyList(),
     val allEntries: List<SalesEntry> = emptyList(),
     val selectedShopFilter: String = "ALL",
     val startDateFilter: String? = null,
@@ -91,6 +112,16 @@ data class SalesUiState(
                 return "Until ${formatDateForDisplay(endDateFilter)}"
             }
             return ""
+        }
+
+    val matchingExistingEntry: SalesEntry?
+        get() {
+            if (formState.isEditing || formState.shop.isBlank() || formState.date.isBlank()) return null
+            val targetDate = formState.date.trim()
+            val targetShop = formState.shop.trim()
+            return allEntries.firstOrNull {
+                it.date == targetDate && it.shop.equals(targetShop, ignoreCase = true)
+            }
         }
 
     private fun formatDateForDisplay(isoDate: String): String {
@@ -114,6 +145,7 @@ class SalesViewModel @Inject constructor(
     private val _dateRangeFilter = MutableStateFlow<Pair<String?, String?>>(null to null)
     private val _formState = MutableStateFlow(FormState())
     private val _activeTab = MutableStateFlow(0)
+    private var editBaselineForm: FormState? = null
 
     private val _uiState = MutableStateFlow(SalesUiState())
     val uiState: StateFlow<SalesUiState> = _uiState.asStateFlow()
@@ -171,12 +203,14 @@ class SalesViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 filteredDataFlow,
+                repository.deletedEntries,
                 _formState,
                 _activeTab,
                 settingsRepository.settings
-            ) { filterRes, form, tab, currentSettings ->
+            ) { filterRes, deletedEntries, form, tab, currentSettings ->
                 SalesUiState(
                     entries = filterRes.entries,
+                    deletedEntries = deletedEntries,
                     allEntries = filterRes.allEntries,
                     selectedShopFilter = filterRes.shopFilter,
                     startDateFilter = filterRes.startFilter,
@@ -189,6 +223,15 @@ class SalesViewModel @Inject constructor(
             }.collect { newState ->
                 _uiState.value = newState
             }
+        }
+    }
+
+    fun hasUnsavedChanges(): Boolean {
+        val form = _formState.value
+        return if (form.isEditing) {
+            editBaselineForm == null || form != editBaselineForm
+        } else {
+            form.items.isNotEmpty()
         }
     }
 
@@ -221,6 +264,20 @@ class SalesViewModel @Inject constructor(
             updatedMap[option] = value
             current.copy(financeMap = updatedMap)
         }
+    }
+
+    fun addSaleItem(item: SaleItem) {
+        _formState.update { it.copy(items = it.items + item) }
+    }
+
+    fun updateSaleItem(item: SaleItem) {
+        _formState.update { current ->
+            current.copy(items = current.items.map { existing -> if (existing.id == item.id) item else existing })
+        }
+    }
+
+    fun removeSaleItem(itemId: String) {
+        _formState.update { current -> current.copy(items = current.items.filterNot { it.id == itemId }) }
     }
 
     fun updateBajaj(value: String) = updateFinance("Bajaj", value)
@@ -267,9 +324,10 @@ class SalesViewModel @Inject constructor(
                 id = form.id ?: UUID.randomUUID().toString(),
                 date = form.date.trim(),
                 shop = form.shop.trim(),
-                cd = getCleanInt(form.cd),
-                mobile = getCleanInt(form.mobile),
-                financeValues = financeIntMap
+                cd = if (form.items.isEmpty()) getCleanInt(form.cd) else 0,
+                mobile = if (form.items.isEmpty()) getCleanInt(form.mobile) else 0,
+                financeValues = if (form.items.isEmpty()) financeIntMap else emptyMap(),
+                items = form.items
             )
 
             val allowedShops = (_uiState.value.shopList + repository.entries.value.map { it.shop })
@@ -289,6 +347,7 @@ class SalesViewModel @Inject constructor(
                     is SaveResult.Saved -> {
                         cancelEditInternal()
                         _events.emit(UiEvent.ShowToast("Record updated successfully!", ToastType.SUCCESS))
+                        _events.emit(UiEvent.EntrySaved)
                         _events.emit(UiEvent.ScrollToTop)
                     }
                     is SaveResult.Duplicate -> {
@@ -302,14 +361,49 @@ class SalesViewModel @Inject constructor(
                     }
                 }
             } else {
+                val existing = repository.entries.value.firstOrNull {
+                    it.date == entry.date && it.shop.equals(entry.shop, ignoreCase = true)
+                }
+                if (existing != null && existing.items.isNotEmpty() && form.items.isNotEmpty()) {
+                    val mergedEntry = existing.copy(items = existing.items + form.items)
+                    when (withContext(cpuDispatcher) { repository.update(mergedEntry) }) {
+                        is SaveResult.Saved -> {
+                            val addedCount = form.items.size
+                            val totalItems = mergedEntry.items.size
+                            resetFormFieldsInternal()
+                            _events.emit(
+                                UiEvent.ShowToast(
+                                    "Added $addedCount item(s) to ${existing.shop} ($totalItems total).",
+                                    ToastType.SUCCESS
+                                )
+                            )
+                            _events.emit(UiEvent.EntrySaved)
+                            _events.emit(UiEvent.ScrollToTop)
+                        }
+                        is SaveResult.Invalid -> {
+                            _events.emit(UiEvent.ShowToast("Invalid entry data.", ToastType.WARNING))
+                        }
+                        else -> {
+                            _events.emit(UiEvent.ShowToast("Failed to append to existing record.", ToastType.DANGER))
+                        }
+                    }
+                    return@launch
+                }
+
                 when (withContext(cpuDispatcher) { repository.add(entry) }) {
                     is SaveResult.Saved -> {
                         resetFormFieldsInternal()
                         _events.emit(UiEvent.ShowToast("Data Saved Successfully", ToastType.SUCCESS))
+                        _events.emit(UiEvent.EntrySaved)
                         _events.emit(UiEvent.ScrollToTop)
                     }
                     is SaveResult.Duplicate -> {
-                        _events.emit(UiEvent.ShowToast("An entry for ${entry.shop} on this date already exists. Edit the existing record instead.", ToastType.DANGER))
+                        val msg = if (existing != null && existing.items.isEmpty()) {
+                            "A count-only record for ${entry.shop} on this date already exists. Edit it from the Data tab."
+                        } else {
+                            "An entry for ${entry.shop} on this date already exists. Edit the existing record instead."
+                        }
+                        _events.emit(UiEvent.ShowToast(msg, ToastType.DANGER))
                     }
                     is SaveResult.Invalid -> {
                         _events.emit(UiEvent.ShowToast("Invalid entry data.", ToastType.WARNING))
@@ -323,22 +417,34 @@ class SalesViewModel @Inject constructor(
     }
 
     fun editEntry(entry: SalesEntry) {
+        editEntryInternal(entry, focusedItemId = null, toastMessage = "Record loaded into editor.")
+    }
+
+    fun editEntryItem(entry: SalesEntry, item: SaleItem) {
+        editEntryInternal(entry, focusedItemId = item.id, toastMessage = "Editing ${item.modelName}.")
+    }
+
+    private fun editEntryInternal(entry: SalesEntry, focusedItemId: String?, toastMessage: String) {
         val resolvedFinances = entry.getResolvedFinances()
         val formFinances = resolvedFinances.mapValues {
             if (it.value != 0) it.value.toString() else ""
         }
 
-        _formState.value = FormState(
+        val loadedForm = FormState(
             id = entry.id,
             date = entry.date,
             shop = entry.shop,
             cd = if (entry.cd != 0) entry.cd.toString() else "",
             mobile = if (entry.mobile != 0) entry.mobile.toString() else "",
-            financeMap = formFinances
+            financeMap = formFinances,
+            items = entry.items,
+            focusedItemId = focusedItemId
         )
+        editBaselineForm = loadedForm
+        _formState.value = loadedForm
         _activeTab.value = 0
         viewModelScope.launch {
-            _events.emit(UiEvent.ShowToast("Record loaded into editor.", ToastType.SUCCESS))
+            _events.emit(UiEvent.ShowToast(toastMessage, ToastType.SUCCESS))
         }
     }
 
@@ -351,9 +457,26 @@ class SalesViewModel @Inject constructor(
     }
 
     private fun resetFormFieldsInternal() {
+        editBaselineForm = null
         _formState.value = FormState(
             date = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
         )
+    }
+
+    fun deleteEntryItem(entry: SalesEntry, itemId: String) {
+        viewModelScope.launch {
+            when (withContext(cpuDispatcher) { repository.deleteItem(entry.id, itemId) }) {
+                is DeleteResult.Deleted -> {
+                    if (_formState.value.id == entry.id) {
+                        cancelEditInternal()
+                    }
+                    _events.emit(UiEvent.ShowToast("Moved item to Recycle Bin.", ToastType.SUCCESS))
+                }
+                else -> {
+                    _events.emit(UiEvent.ShowToast("Storage Error.", ToastType.DANGER))
+                }
+            }
+        }
     }
 
     fun deleteEntry(id: String) {
@@ -372,6 +495,37 @@ class SalesViewModel @Inject constructor(
         }
     }
 
+    fun restoreEntry(id: String) {
+        viewModelScope.launch {
+            when (val result = withContext(cpuDispatcher) { repository.restore(id) }) {
+                is SaveResult.Saved -> _events.emit(UiEvent.ShowToast("Record restored.", ToastType.SUCCESS))
+                is SaveResult.Duplicate -> _events.emit(UiEvent.ShowToast("A record for this shop and date already exists. Remove or edit it before restoring.", ToastType.WARNING))
+                SaveResult.NotFound -> _events.emit(UiEvent.ShowToast("Deleted record was not found.", ToastType.WARNING))
+                is SaveResult.Invalid -> _events.emit(UiEvent.ShowToast("This record cannot be restored because its data is invalid.", ToastType.WARNING))
+                is SaveResult.IoFailure -> _events.emit(UiEvent.ShowToast("Could not restore record.", ToastType.DANGER))
+            }
+        }
+    }
+
+    fun permanentlyDeleteEntry(id: String) {
+        viewModelScope.launch {
+            when (withContext(cpuDispatcher) { repository.permanentlyDelete(id) }) {
+                DeleteResult.Deleted -> _events.emit(UiEvent.ShowToast("Record permanently deleted.", ToastType.SUCCESS))
+                DeleteResult.NotFound -> _events.emit(UiEvent.ShowToast("Deleted record was not found.", ToastType.WARNING))
+                is DeleteResult.IoFailure -> _events.emit(UiEvent.ShowToast("Could not permanently delete record.", ToastType.DANGER))
+            }
+        }
+    }
+
+    fun emptyRecycleBin() {
+        viewModelScope.launch {
+            when (val result = withContext(cpuDispatcher) { repository.emptyRecycleBin() }) {
+                is WipeResult.Wiped -> _events.emit(UiEvent.ShowToast("Recycle Bin emptied (${result.count} records).", ToastType.SUCCESS))
+                is WipeResult.IoFailure -> _events.emit(UiEvent.ShowToast("Could not empty Recycle Bin.", ToastType.DANGER))
+            }
+        }
+    }
+
     fun exportCsv() {
         viewModelScope.launch {
             val currentEntries = _uiState.value.entries
@@ -386,6 +540,37 @@ class SalesViewModel @Inject constructor(
             val filename = "DAILY_SALE_DATA_${shopPart}_$dateStr.csv"
             _events.emit(UiEvent.ExportCsv(currentEntries, financeOptions, filename))
         }
+    }
+
+    fun exportAllCsv() {
+        viewModelScope.launch {
+            val allActive = _uiState.value.allEntries
+            if (allActive.isEmpty()) {
+                _events.emit(UiEvent.ShowToast("No data available to export.", ToastType.DANGER))
+                return@launch
+            }
+            val financeOptions = _uiState.value.financeOptions
+            val dateStr = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val filename = "DAILY_SALE_DATA_ALL_SHOPS_$dateStr.csv"
+            _events.emit(UiEvent.ExportCsv(allActive, financeOptions, filename))
+        }
+    }
+
+    fun shareWhatsAppReport() {
+        val state = _uiState.value
+        if (state.entries.isEmpty()) {
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowToast("No data available to share.", ToastType.WARNING))
+            }
+            return
+        }
+        val report = WhatsAppReportFormatter.format(
+            entries = state.entries,
+            shopFilter = state.selectedShopFilter,
+            dateRangeText = state.dateRangeDisplayText,
+            financeOptions = state.financeOptions
+        )
+        viewModelScope.launch { _events.emit(UiEvent.ShareWhatsApp(report)) }
     }
 
     fun importCsvText(csvText: String) {

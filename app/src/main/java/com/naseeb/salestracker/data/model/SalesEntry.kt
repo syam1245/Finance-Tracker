@@ -11,6 +11,8 @@ data class SalesEntry(
     val cd: Int = 0,
     val mobile: Int = 0,
     val financeValues: Map<String, Int> = emptyMap(),
+    val items: List<SaleItem> = emptyList(),
+    val isDeleted: Boolean = false,
     // Legacy fields for backward compatibility when reading existing json:
     val bajaj: Int? = null,
     val idfc: Int? = null,
@@ -20,9 +22,31 @@ data class SalesEntry(
     val others: Int? = null
 ) {
     val totalCount: Int
-        get() = cd + mobile
+        get() = if (items.isNotEmpty()) items.sumOf { it.quantity } else cd + mobile
+
+    val totalSalesValue: Long
+        get() = items.sumOf { it.lineTotal }
+
+    val readyCashCount: Int
+        get() = items.filter { it.paymentMethod == SaleItem.PAYMENT_READY_CASH }.sumOf { it.quantity }
+
+    fun getCategoryCount(category: String): Int = if (items.isEmpty()) {
+        when (category) {
+            SaleItem.CATEGORY_CD -> cd
+            SaleItem.CATEGORY_MOBILE -> mobile
+            else -> 0
+        }
+    } else {
+        items.filter { it.category.equals(category, ignoreCase = true) }.sumOf { it.quantity }
+    }
 
     private val cachedResolvedFinances: Map<String, Int> by lazy(LazyThreadSafetyMode.NONE) {
+        if (items.isNotEmpty()) {
+            return@lazy items
+                .filter { it.paymentMethod == SaleItem.PAYMENT_FINANCE && !it.financeProvider.isNullOrBlank() }
+                .groupBy { it.financeProvider!!.trim() }
+                .mapValues { (_, sales) -> sales.sumOf { it.quantity } }
+        }
         if (bajaj == null && idfc == null && hdb == null && tvs == null && poonwala == null && others == null) {
             financeValues
         } else {

@@ -2,6 +2,7 @@ package com.naseeb.salestracker.data
 
 import com.naseeb.salestracker.data.csv.CsvCodec
 import com.naseeb.salestracker.data.model.SalesEntry
+import com.naseeb.salestracker.data.model.SaleItem
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -17,9 +18,32 @@ class CsvCodecTest {
             bajaj = 1, idfc = 0, hdb = 2, tvs = 0, poonwala = 0, others = 4
         )
         val encoded = CsvCodec.encode(listOf(entry))
-        val expected = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,IDFC,HDB,TVS,POONWALA,OTHERS,TOTAL FINANCE\n" +
-                "\"2026-10-06\",\"D WEB\",\"2\",\"3\",\"5\",\"1\",\"0\",\"2\",\"0\",\"0\",\"4\",\"7\"\n"
+        val expected = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,IDFC,HDB,TVS,POONWALA,OTHERS,TOTAL FINANCE,READY CASH,TOTAL SALES VALUE,ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER\n" +
+                "\"2026-10-06\",\"D WEB\",\"2\",\"3\",\"5\",\"1\",\"0\",\"2\",\"0\",\"0\",\"4\",\"7\",\"0\",\"0\",\"\",\"\",\"\",\"\",\"\",\"\"\n"
         assertEquals(expected, encoded)
+    }
+
+    @Test
+    fun `itemized CSV round trip groups rows into one daily entry`() {
+        val entry = SalesEntry(
+            date = "2026-10-06",
+            shop = "ADMIN INFO SOLUTIONS",
+            items = listOf(
+                SaleItem("1", SaleItem.CATEGORY_MOBILE, "Samsung phone", 1, 30_000, SaleItem.PAYMENT_READY_CASH),
+                SaleItem("2", SaleItem.CATEGORY_MOBILE, "Vivo phone", 2, 25_000, SaleItem.PAYMENT_FINANCE, "Bajaj")
+            )
+        )
+
+        val csv = CsvCodec.encode(listOf(entry))
+        assertTrue(csv.contains("ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER"))
+        val result = CsvCodec.decode(csv)
+        assertTrue(result is CsvCodec.CsvDecodeResult.Success)
+        val restored = (result as CsvCodec.CsvDecodeResult.Success).entries.single()
+        assertEquals(2, restored.items.size)
+        assertEquals(3, restored.totalCount)
+        assertEquals(1, restored.readyCashCount)
+        assertEquals(2, restored.getFinanceValue("Bajaj"))
+        assertEquals(80_000L, restored.totalSalesValue)
     }
 
     @Test

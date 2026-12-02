@@ -3,11 +3,14 @@ package com.naseeb.salestracker.ui
 import com.naseeb.salestracker.data.FakeFileStore
 import com.naseeb.salestracker.data.repo.FileSalesRepository
 import com.naseeb.salestracker.data.model.SalesEntry
+import com.naseeb.salestracker.data.model.SaleItem
 import com.naseeb.salestracker.data.model.Shops
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -18,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.flow.first
 
 import com.naseeb.salestracker.data.repo.FileSettingsRepository
 
@@ -68,6 +72,75 @@ class SalesViewModelTest {
     }
 
     @Test
+    fun `sale item actions derive totals and itemized entries survive edit`() = runTest {
+        advanceUntilIdle()
+        val cash = SaleItem("cash-1", SaleItem.CATEGORY_MOBILE, "Samsung phone", 1, 30_000, SaleItem.PAYMENT_READY_CASH)
+        val financed = SaleItem("finance-1", SaleItem.CATEGORY_MOBILE, "Vivo phone", 2, 25_000, SaleItem.PAYMENT_FINANCE, "Bajaj")
+
+        viewModel.addSaleItem(cash)
+        viewModel.addSaleItem(financed)
+        advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.formState.totalCount)
+        assertEquals(2, viewModel.uiState.value.formState.totalFinance)
+        assertEquals(1, viewModel.uiState.value.formState.readyCashCount)
+        assertEquals(80_000L, viewModel.uiState.value.formState.totalSalesValue)
+        assertEquals(2, viewModel.uiState.value.formState.financeCount("Bajaj"))
+
+        viewModel.updateSaleItem(financed.copy(quantity = 3))
+        advanceUntilIdle()
+        assertEquals(4, viewModel.uiState.value.formState.totalCount)
+        viewModel.removeSaleItem("cash-1")
+        advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.formState.totalCount)
+        assertEquals(0, viewModel.uiState.value.formState.readyCashCount)
+
+        viewModel.updateDate("2026-10-06")
+        viewModel.updateShop(Shops.ALL[0])
+        viewModel.submitEntry()
+        advanceUntilIdle()
+        val saved = repository.entries.value.single()
+        assertEquals(listOf(financed.copy(quantity = 3)), saved.items)
+        assertEquals(3, saved.getCategoryCount(SaleItem.CATEGORY_MOBILE))
+        assertEquals(75_000L, saved.totalSalesValue)
+        assertEquals(3, saved.getFinanceValue("Bajaj"))
+
+        viewModel.editEntry(saved)
+        advanceUntilIdle()
+        assertEquals(saved.items, viewModel.uiState.value.formState.items)
+        assertEquals(3, viewModel.uiState.value.formState.totalCount)
+    }
+
+    @Test
+    fun `submitting new items for existing itemized shop and date appends without overwriting`() = runTest {
+        advanceUntilIdle()
+        val first = SaleItem("item-1", SaleItem.CATEGORY_MOBILE, "Samsung", 1, 12_000, SaleItem.PAYMENT_FINANCE, "TVS")
+        val second = SaleItem("item-2", SaleItem.CATEGORY_MOBILE, "Vivo", 1, 25_000, SaleItem.PAYMENT_READY_CASH)
+        val shop = Shops.ALL[0]
+
+        viewModel.updateDate("2026-12-02")
+        viewModel.updateShop(shop)
+        viewModel.addSaleItem(first)
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        viewModel.updateDate("2026-12-02")
+        viewModel.updateShop(shop)
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.matchingExistingEntry?.items?.size)
+
+        viewModel.addSaleItem(second)
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val saved = repository.entries.value.single()
+        assertEquals(listOf(first, second), saved.items)
+        assertEquals(2, saved.totalCount)
+        assertEquals(37_000L, saved.totalSalesValue)
+        assertEquals(1, saved.readyCashCount)
+        assertEquals(1, saved.getFinanceValue("TVS"))
+    }
+
+    @Test
     fun `submitting entry adds to repository`() = runTest {
         val shop = Shops.ALL[0]
         viewModel.updateDate("2026-10-06")
@@ -114,6 +187,112 @@ class SalesViewModelTest {
     }
 
     @Test
+    fun `hasUnsavedChanges tracks edits and cancelEdit preserves original record`() = runTest {
+        val original = SalesEntry(
+            id = "edit-guard-1",
+            date = "2026-12-02",
+            shop = Shops.ALL[0],
+            items = listOf(SaleItem("i-1", SaleItem.CATEGORY_MOBILE, "Samsung", 1, 20_000, SaleItem.PAYMENT_READY_CASH))
+        )
+        repository.add(original)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.hasUnsavedChanges())
+
+        viewModel.editEntry(original)
+        advanceUntilIdle()
+        assertFalse(viewModel.hasUnsavedChanges())
+
+        viewModel.addSaleItem(SaleItem("i-2", SaleItem.CATEGORY_MOBILE, "Vivo", 1, 15_000, SaleItem.PAYMENT_FINANCE, "Bajaj"))
+        advanceUntilIdle()
+        assertTrue(viewModel.hasUnsavedChanges())
+
+        viewModel.cancelEdit()
+        advanceUntilIdle()
+        assertFalse(viewModel.hasUnsavedChanges())
+        assertFalse(viewModel.uiState.value.formState.isEditing)
+        assertEquals(1, repository.entries.value.single().items.size)
+    }
+
+    @Test
+    fun `editEntryItem focuses single clicked item and keeps sibling items intact on save`() = runTest {
+        val samsung = SaleItem("s-1", SaleItem.CATEGORY_MOBILE, "Samsung", 1, 28_000, SaleItem.PAYMENT_FINANCE, "TVS")
+        val vivo = SaleItem("v-1", SaleItem.CATEGORY_MOBILE, "Vivo", 1, 23_000, SaleItem.PAYMENT_FINANCE, "IDFC")
+        val entry = SalesEntry(
+            id = "multi-item-1",
+            date = "2026-12-02",
+            shop = Shops.ALL[0],
+            items = listOf(samsung, vivo)
+        )
+        repository.add(entry)
+        advanceUntilIdle()
+
+        viewModel.editEntryItem(entry, vivo)
+        advanceUntilIdle()
+        assertEquals(vivo.id, viewModel.uiState.value.formState.focusedItemId)
+
+        viewModel.updateSaleItem(vivo.copy(unitSaleValue = 24_500))
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val saved = repository.entries.value.single()
+        assertEquals(2, saved.items.size)
+        assertEquals(28_000L, saved.items[0].unitSaleValue)
+        assertEquals(24_500L, saved.items[1].unitSaleValue)
+    }
+
+    @Test
+    fun `deleteEntryItem removes only selected item and soft-deletes entry when last item removed`() = runTest {
+        val samsung = SaleItem("s-1", SaleItem.CATEGORY_MOBILE, "Samsung", 1, 28_000, SaleItem.PAYMENT_FINANCE, "TVS")
+        val vivo = SaleItem("v-1", SaleItem.CATEGORY_MOBILE, "Vivo", 1, 23_000, SaleItem.PAYMENT_FINANCE, "IDFC")
+        val entry = SalesEntry(
+            id = "multi-del-1",
+            date = "2026-12-02",
+            shop = Shops.ALL[0],
+            items = listOf(samsung, vivo)
+        )
+        repository.add(entry)
+        advanceUntilIdle()
+
+        viewModel.deleteEntryItem(entry, samsung.id)
+        advanceUntilIdle()
+        val afterFirstDelete = repository.entries.value.single()
+        assertEquals(listOf(vivo), afterFirstDelete.items)
+        assertEquals(listOf(samsung), repository.deletedEntries.value.single().items)
+
+        viewModel.restoreEntry(repository.deletedEntries.value.single().id)
+        advanceUntilIdle()
+        assertEquals(2, repository.entries.value.single().items.size)
+        assertTrue(repository.deletedEntries.value.isEmpty())
+
+        viewModel.deleteEntryItem(repository.entries.value.single(), samsung.id)
+        advanceUntilIdle()
+        viewModel.deleteEntryItem(repository.entries.value.single(), vivo.id)
+        advanceUntilIdle()
+        assertTrue(repository.entries.value.isEmpty())
+        assertEquals(2, repository.deletedEntries.value.size)
+    }
+
+    @Test
+    fun `exportAllCsv exports all active records regardless of active data filters`() = runTest {
+        val e1 = SalesEntry(id = "exp-1", date = "2026-12-01", shop = Shops.ALL[0], cd = 1)
+        val e2 = SalesEntry(id = "exp-2", date = "2026-12-02", shop = Shops.ALL[1], mobile = 2)
+        repository.add(e1)
+        repository.add(e2)
+        advanceUntilIdle()
+
+        viewModel.setShopFilter(Shops.ALL[0])
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.entries.size)
+
+        val exportEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.exportAllCsv()
+        advanceUntilIdle()
+        val exported = exportEvent.await() as UiEvent.ExportCsv
+        assertEquals(2, exported.entries.size)
+    }
+
+    @Test
     fun `deleting entry removes record`() = runTest {
         val entry = SalesEntry(id = "e2", date = "2026-10-06", shop = Shops.ALL[0], cd = 1, mobile = 0, bajaj = 0, idfc = 0, hdb = 0, tvs = 0, poonwala = 0, others = 0)
         repository.add(entry)
@@ -125,6 +304,61 @@ class SalesViewModelTest {
         advanceUntilIdle()
 
         assertEquals(0, viewModel.uiState.value.entries.size)
+        assertEquals("e2", viewModel.uiState.value.deletedEntries.single().id)
+    }
+
+    @Test
+    fun `recycle bin restore permanent delete and empty actions update ui state`() = runTest {
+        advanceUntilIdle()
+        val first = SalesEntry(id = "bin-1", date = "2026-10-06", shop = Shops.ALL[0])
+        val second = SalesEntry(id = "bin-2", date = "2026-10-07", shop = Shops.ALL[0])
+        repository.add(first)
+        repository.add(second)
+        advanceUntilIdle()
+
+        viewModel.deleteEntry(first.id)
+        viewModel.deleteEntry(second.id)
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.deletedEntries.size)
+
+        viewModel.restoreEntry(first.id)
+        advanceUntilIdle()
+        assertEquals(first.id, viewModel.uiState.value.entries.single().id)
+        assertEquals(second.id, viewModel.uiState.value.deletedEntries.single().id)
+
+        viewModel.permanentlyDeleteEntry(second.id)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.deletedEntries.isEmpty())
+
+        viewModel.deleteEntry(first.id)
+        advanceUntilIdle()
+        viewModel.emptyRecycleBin()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.deletedEntries.isEmpty())
+    }
+
+    @Test
+    fun `sharing empty records emits warning and populated records emits report`() = runTest {
+        advanceUntilIdle()
+        val emptyEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.shareWhatsAppReport()
+        advanceUntilIdle()
+        val warning = emptyEvent.await() as UiEvent.ShowToast
+        assertEquals("No data available to share.", warning.message)
+
+        repository.add(SalesEntry(
+            id = "share-1", date = "2026-12-02", shop = Shops.ALL[0],
+            items = listOf(com.naseeb.salestracker.data.model.SaleItem(
+                "sale-1", com.naseeb.salestracker.data.model.SaleItem.CATEGORY_MOBILE,
+                "Samsung phone", 1, 30_000, com.naseeb.salestracker.data.model.SaleItem.PAYMENT_READY_CASH
+            ))
+        ))
+        advanceUntilIdle()
+        val shareEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.shareWhatsAppReport()
+        advanceUntilIdle()
+        val shared = shareEvent.await() as UiEvent.ShareWhatsApp
+        assertTrue(shared.reportText.contains("Samsung phone"))
     }
 
     @Test

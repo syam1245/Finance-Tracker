@@ -42,6 +42,7 @@ class ViewDataFragment : Fragment() {
 
     private var currentFilterShops: List<String> = emptyList()
     private var currentFinanceHeaderOptions: List<String> = emptyList()
+    private var pendingDeleteAction: (() -> Unit)? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -57,6 +58,9 @@ class ViewDataFragment : Fragment() {
 
         setupRecyclerView()
         setupFilters()
+        setupDeleteOverlay()
+        binding.btnShareWhatsApp.setOnClickListener { viewModel.shareWhatsAppReport() }
+        binding.btnExportFilteredCsv.setOnClickListener { viewModel.exportCsv() }
         setupFooterNavigation()
 
         observeUiState()
@@ -73,11 +77,42 @@ class ViewDataFragment : Fragment() {
 
     private fun setupRecyclerView() {
         adapter = SalesEntryAdapter(
-            onEditClick = { entry -> viewModel.editEntry(entry) },
-            onDeleteClick = { entry -> confirmDelete(entry) }
+            onEditClick = { entry, item ->
+                if (item != null) {
+                    viewModel.editEntryItem(entry, item)
+                } else {
+                    viewModel.editEntry(entry)
+                }
+            },
+            onDeleteClick = { entry, item -> confirmDelete(entry, item) },
+            onDetailClick = { entry -> showEntryDetails(entry) }
         )
         binding.rvRecords.layoutManager = LinearLayoutManager(requireContext())
         binding.rvRecords.adapter = adapter
+    }
+
+    private fun showEntryDetails(entry: SalesEntry) {
+        val message = if (entry.items.isEmpty()) {
+            getString(R.string.details_legacy_record, entry.cd, entry.mobile, entry.totalCount, entry.totalFinance)
+        } else {
+            buildString {
+                append("${entry.shop} · ${entry.date}\n\n")
+                entry.items.forEachIndexed { index, item ->
+                    append("${index + 1}. ${item.category} · ${item.modelName}\n")
+                    append("   Qty ${item.quantity} × ₹${IndianCurrencyFormatter.format(item.unitSaleValue)}")
+                    append(" = ₹${IndianCurrencyFormatter.format(item.lineTotal)}\n")
+                    append("   ${item.paymentMethod}")
+                    item.financeProvider?.let { append(" · $it") }
+                    if (index < entry.items.lastIndex) append("\n\n")
+                }
+                append("\n\nTotal: ${entry.totalCount} units · ₹${IndianCurrencyFormatter.format(entry.totalSalesValue)}")
+            }
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.dialog_sales_details_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.action_cancel, null)
+            .show()
     }
 
     private fun setupFilters() {
@@ -120,7 +155,7 @@ class ViewDataFragment : Fragment() {
 
         val context = requireContext()
         val density = resources.displayMetrics.density
-        val colWidth = (80 * density).toInt()
+        val colWidth = (70 * density).toInt()
 
         for (opt in options) {
             val tv = TextView(context).apply {
@@ -171,15 +206,43 @@ class ViewDataFragment : Fragment() {
         datePicker.show(childFragmentManager, "DATE_RANGE_PICKER")
     }
 
-    private fun confirmDelete(entry: SalesEntry) {
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.dialog_delete_title)
-            .setMessage(R.string.dialog_delete_message)
-            .setPositiveButton(R.string.action_delete) { _, _ ->
-                viewModel.deleteEntry(entry.id)
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
+    private fun setupDeleteOverlay() {
+        binding.flDeleteConfirmOverlay.setOnClickListener { hideDeleteConfirmOverlay() }
+        binding.cardDeleteWarning.setOnClickListener { /* Keep card clicks inside */ }
+        binding.btnDeleteCancel.setOnClickListener { hideDeleteConfirmOverlay() }
+        binding.btnDeleteConfirm.setOnClickListener {
+            val action = pendingDeleteAction
+            hideDeleteConfirmOverlay()
+            action?.invoke()
+        }
+    }
+
+    private fun hideDeleteConfirmOverlay() {
+        pendingDeleteAction = null
+        binding.flDeleteConfirmOverlay.visibility = View.GONE
+    }
+
+    private fun confirmDelete(entry: SalesEntry, item: com.naseeb.salestracker.data.model.SaleItem?) {
+        if (item != null && entry.items.size > 1) {
+            binding.tvDeleteConfirmTitle.setText(R.string.dialog_delete_item_title)
+            binding.tvDeleteConfirmMessage.text = getString(
+                R.string.dialog_delete_item_message,
+                item.modelName,
+                entry.shop,
+                entry.date
+            )
+            pendingDeleteAction = { viewModel.deleteEntryItem(entry, item.id) }
+        } else {
+            binding.tvDeleteConfirmTitle.setText(R.string.dialog_delete_title)
+            binding.tvDeleteConfirmMessage.setText(R.string.dialog_delete_message)
+            pendingDeleteAction = { viewModel.deleteEntry(entry.id) }
+        }
+        binding.flDeleteConfirmOverlay.alpha = 0f
+        binding.flDeleteConfirmOverlay.visibility = View.VISIBLE
+        binding.flDeleteConfirmOverlay.animate()
+            .alpha(1f)
+            .setDuration(160)
+            .start()
     }
 
     private data class ViewDataSubState(
@@ -213,14 +276,26 @@ class ViewDataFragment : Fragment() {
                         updateFinanceHeaders(state.financeOptions)
 
                         adapter.financeOptions = state.financeOptions
-                        adapter.submitList(state.entries)
+                        adapter.submitEntries(state.entries)
 
                         if (state.entries.isEmpty()) {
                             binding.tvEmptyState.visibility = View.VISIBLE
                             binding.rvRecords.visibility = View.GONE
+                            binding.llTableSummaryBar.visibility = View.GONE
                         } else {
                             binding.tvEmptyState.visibility = View.GONE
                             binding.rvRecords.visibility = View.VISIBLE
+                            binding.llTableSummaryBar.visibility = View.VISIBLE
+                            val rowCount = state.entries.sumOf { if (it.items.isEmpty()) 1 else it.items.size }
+                            val totalUnits = state.entries.sumOf { it.totalCount }
+                            val hasItemized = state.entries.any { it.items.isNotEmpty() }
+                            val totalValue = state.entries.filter { it.items.isNotEmpty() }.sumOf { it.totalSalesValue }
+                            binding.tvTableSummaryCount.text = getString(R.string.table_summary_count, rowCount, totalUnits)
+                            binding.tvTableSummaryTotal.text = if (hasItemized) {
+                                getString(R.string.table_summary_total, IndianCurrencyFormatter.format(totalValue))
+                            } else {
+                                getString(R.string.table_summary_total_unknown)
+                            }
                         }
 
                         val dateText = state.dateRangeDisplayText
@@ -233,9 +308,9 @@ class ViewDataFragment : Fragment() {
                             binding.tilFilterDateRange.setEndIconTintList(ContextCompat.getColorStateList(requireContext(), R.color.danger))
                             binding.tilFilterDateRange.setEndIconContentDescription(R.string.action_clear_date_range)
                         } else {
-                            binding.tilFilterDateRange.endIconDrawable = null
-                            binding.tilFilterDateRange.setEndIconTintList(null)
-                            binding.tilFilterDateRange.setEndIconContentDescription(null)
+                            binding.tilFilterDateRange.endIconDrawable = ContextCompat.getDrawable(requireContext(), R.drawable.ic_calendar)
+                            binding.tilFilterDateRange.setEndIconTintList(ContextCompat.getColorStateList(requireContext(), R.color.text_muted))
+                            binding.tilFilterDateRange.setEndIconContentDescription(R.string.label_filter_by_date_range)
                         }
                     }
             }
@@ -244,6 +319,7 @@ class ViewDataFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        pendingDeleteAction = null
         _binding = null
     }
 }

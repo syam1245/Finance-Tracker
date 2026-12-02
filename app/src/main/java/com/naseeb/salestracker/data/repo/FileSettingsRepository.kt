@@ -92,10 +92,12 @@ class FileSettingsRepository @Inject constructor(
         }
     }
 
+    private fun isUsableName(value: String): Boolean = value.isNotBlank() && value.none { it.isISOControl() }
+
     override suspend fun addShop(name: String): Boolean = mutex.withLock {
         if (!ensureLoaded()) return false
         val trimmed = name.trim().uppercase()
-        if (trimmed.isBlank()) return false
+        if (!isUsableName(trimmed)) return false
         val current = _settings.value.shopList
         if (current.any { it.equals(trimmed, ignoreCase = true) }) return false
         val updated = current + trimmed
@@ -114,7 +116,7 @@ class FileSettingsRepository @Inject constructor(
     override suspend fun renameShop(oldName: String, newName: String): Boolean = mutex.withLock {
         if (!ensureLoaded()) return false
         val trimmedNew = newName.trim().uppercase()
-        if (trimmedNew.isBlank()) return false
+        if (!isUsableName(trimmedNew)) return false
         val current = _settings.value.shopList
         if (current.any { it.equals(trimmedNew, ignoreCase = true) && !it.equals(oldName.trim(), ignoreCase = true) }) {
             return false // Duplicate name
@@ -130,14 +132,16 @@ class FileSettingsRepository @Inject constructor(
             "DATE",
             "SHOP NAME",
             "CD",
-            "MOBILE"
+            "MOBILE",
+            "READY CASH", "TOTAL SALES VALUE", "ITEM CATEGORY", "MODEL NAME", "QUANTITY",
+            "UNIT SALE VALUE", "PAYMENT METHOD", "FINANCE PROVIDER"
         )
     }
 
     override suspend fun addFinanceOption(name: String): Boolean = mutex.withLock {
         if (!ensureLoaded()) return false
         val trimmed = name.trim()
-        if (trimmed.isBlank()) return false
+        if (!isUsableName(trimmed)) return false
         if (RESERVED_FINANCE_NAMES.any { it.equals(trimmed, ignoreCase = true) }) return false
         val current = _settings.value.financeOptions
         if (current.any { it.equals(trimmed, ignoreCase = true) }) return false
@@ -157,7 +161,7 @@ class FileSettingsRepository @Inject constructor(
     override suspend fun renameFinanceOption(oldName: String, newName: String): Boolean = mutex.withLock {
         if (!ensureLoaded()) return false
         val trimmedNew = newName.trim()
-        if (trimmedNew.isBlank()) return false
+        if (!isUsableName(trimmedNew)) return false
         if (RESERVED_FINANCE_NAMES.any { it.equals(trimmedNew, ignoreCase = true) }) return false
         val current = _settings.value.financeOptions
         if (current.any { it.equals(trimmedNew, ignoreCase = true) && !it.equals(oldName.trim(), ignoreCase = true) }) {

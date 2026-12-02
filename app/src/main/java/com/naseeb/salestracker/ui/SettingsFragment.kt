@@ -6,7 +6,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.text.InputFilter
+import android.text.InputType
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
@@ -17,8 +21,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.button.MaterialButton
 import com.naseeb.salestracker.R
 import com.naseeb.salestracker.data.csv.CsvCodec
+import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.databinding.FragmentSettingsBinding
 import com.naseeb.salestracker.databinding.ItemSettingsRowBinding
 import dagger.hilt.android.AndroidEntryPoint
@@ -34,6 +40,7 @@ class SettingsFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val viewModel: SalesViewModel by activityViewModels()
+    private var isRecycleBinExpanded = false
 
     private val importCsvLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -81,7 +88,7 @@ class SettingsFragment : Fragment() {
         }
 
         binding.btnExportCsv.setOnClickListener {
-            viewModel.exportCsv()
+            viewModel.exportAllCsv()
         }
 
         binding.btnImportCsv.setOnClickListener {
@@ -91,6 +98,11 @@ class SettingsFragment : Fragment() {
         binding.btnWipeData.setOnClickListener {
             confirmWipe()
         }
+        binding.llRecycleBinHeader.setOnClickListener {
+            isRecycleBinExpanded = !isRecycleBinExpanded
+            updateRecycleBinVisibility()
+        }
+        binding.btnEmptyRecycleBin.setOnClickListener { confirmEmptyRecycleBin() }
 
         binding.btnResetDefaults.setOnClickListener {
             confirmResetDefaults()
@@ -111,7 +123,7 @@ class SettingsFragment : Fragment() {
             hint = getString(R.string.hint_shop_name)
         }
         val et = TextInputEditText(til.context).apply {
-            setSingleLine()
+            configureNameInput(this)
         }
         til.addView(et)
 
@@ -125,7 +137,7 @@ class SettingsFragment : Fragment() {
             .setTitle(R.string.dialog_add_shop_title)
             .setView(container)
             .setPositiveButton(R.string.action_add) { _, _ ->
-                val name = et.text?.toString() ?: ""
+                val name = et.text?.toString()?.trim().orEmpty()
                 if (name.isNotBlank()) {
                     viewModel.addShop(name)
                 }
@@ -142,7 +154,7 @@ class SettingsFragment : Fragment() {
         val et = TextInputEditText(til.context).apply {
             setText(currentName)
             setSelection(currentName.length)
-            setSingleLine()
+            configureNameInput(this)
         }
         til.addView(et)
 
@@ -156,7 +168,7 @@ class SettingsFragment : Fragment() {
             .setTitle(R.string.dialog_edit_shop_title)
             .setView(container)
             .setPositiveButton(R.string.action_save) { _, _ ->
-                val newName = et.text?.toString() ?: ""
+                val newName = et.text?.toString()?.trim().orEmpty()
                 if (newName.isNotBlank() && newName != currentName) {
                     viewModel.renameShop(currentName, newName)
                 }
@@ -182,7 +194,7 @@ class SettingsFragment : Fragment() {
             hint = getString(R.string.hint_finance_name)
         }
         val et = TextInputEditText(til.context).apply {
-            setSingleLine()
+            configureNameInput(this)
         }
         til.addView(et)
 
@@ -196,7 +208,7 @@ class SettingsFragment : Fragment() {
             .setTitle(R.string.dialog_add_finance_title)
             .setView(container)
             .setPositiveButton(R.string.action_add) { _, _ ->
-                val name = et.text?.toString() ?: ""
+                val name = et.text?.toString()?.trim().orEmpty()
                 if (name.isNotBlank()) {
                     viewModel.addFinanceOption(name)
                 }
@@ -213,7 +225,7 @@ class SettingsFragment : Fragment() {
         val et = TextInputEditText(til.context).apply {
             setText(currentName)
             setSelection(currentName.length)
-            setSingleLine()
+            configureNameInput(this)
         }
         til.addView(et)
 
@@ -227,13 +239,27 @@ class SettingsFragment : Fragment() {
             .setTitle(R.string.dialog_edit_finance_title)
             .setView(container)
             .setPositiveButton(R.string.action_save) { _, _ ->
-                val newName = et.text?.toString() ?: ""
+                val newName = et.text?.toString()?.trim().orEmpty()
                 if (newName.isNotBlank() && newName != currentName) {
                     viewModel.renameFinanceOption(currentName, newName)
                 }
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    private fun configureNameInput(editText: TextInputEditText) {
+        editText.setSingleLine()
+        editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        editText.filters = editText.filters + InputFilter { source, start, end, _, _, _ ->
+            val filtered = buildString {
+                for (index in start until end) {
+                    val character = source[index]
+                    if (!character.isISOControl()) append(character)
+                }
+            }
+            if (filtered.length == end - start) null else filtered
+        }
     }
 
     private fun confirmDeleteFinanceOption(optionName: String) {
@@ -269,6 +295,115 @@ class SettingsFragment : Fragment() {
             .show()
     }
 
+    private fun confirmEmptyRecycleBin() {
+        if (viewModel.uiState.value.deletedEntries.isEmpty()) return
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.recycle_bin_empty_title)
+            .setMessage(R.string.recycle_bin_empty_confirmation)
+            .setPositiveButton(R.string.action_delete_all) { _, _ -> viewModel.emptyRecycleBin() }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun confirmPermanentlyDelete(entry: SalesEntry) {
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.recycle_bin_delete_title)
+            .setMessage(getString(R.string.recycle_bin_delete_confirmation, entry.shop, entry.date))
+            .setPositiveButton(R.string.action_delete) { _, _ -> viewModel.permanentlyDeleteEntry(entry.id) }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun updateRecycleBinVisibility() {
+        binding.llRecycleBinContent.visibility = if (isRecycleBinExpanded) View.VISIBLE else View.GONE
+        binding.tvRecycleBinToggle.setText(
+            if (isRecycleBinExpanded) R.string.action_hide_recycle_bin else R.string.action_show_recycle_bin
+        )
+    }
+
+    private fun renderRecycleBin(entries: List<SalesEntry>) {
+        binding.tvRecycleBinTitle.text = getString(R.string.section_recycle_bin_count, entries.size)
+        updateRecycleBinVisibility()
+        binding.llRecycleBinContainer.removeAllViews()
+        binding.tvRecycleBinEmpty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        binding.btnEmptyRecycleBin.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        binding.btnEmptyRecycleBin.isEnabled = entries.isNotEmpty()
+        val density = resources.displayMetrics.density
+        val actionGap = (4 * density).toInt()
+        val cornerPx = (10 * density).toInt()
+        val restoreColor = ContextCompat.getColor(requireContext(), R.color.primary_dark)
+        val restoreBg = ContextCompat.getColorStateList(requireContext(), R.color.primary_light)
+        val dangerColor = ContextCompat.getColor(requireContext(), R.color.danger_dark)
+        val dangerBg = ContextCompat.getColorStateList(requireContext(), R.color.danger_light)
+        val rowPad = (10 * density).toInt()
+        val rowMargin = (8 * density).toInt()
+        entries.forEachIndexed { index, entry ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_card_rounded)
+                backgroundTintList = ContextCompat.getColorStateList(requireContext(), R.color.table_row_alt)
+                setPadding(rowPad, rowPad, rowPad, rowPad)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (index < entries.lastIndex) bottomMargin = rowMargin
+                }
+            }
+            val details = TextView(requireContext()).apply {
+                text = buildString {
+                    append("${entry.date} • ${entry.shop}")
+                    if (entry.items.size == 1) {
+                        val item = entry.items.first()
+                        append(" • ${item.modelName} (${item.quantity})")
+                    } else {
+                        append(" • ${entry.totalCount} units")
+                    }
+                    append(" / ")
+                    append(if (entry.items.isEmpty()) "—" else "₹${IndianCurrencyFormatter.format(entry.totalSalesValue)}")
+                }
+                setTextColor(ContextCompat.getColor(requireContext(), R.color.text_main))
+                textSize = 13.5f
+            }
+            val actions = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.END
+                setPadding(0, (8 * density).toInt(), 0, 0)
+            }
+            val restore = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = actionGap
+                }
+                setText(R.string.action_restore)
+                isAllCaps = false
+                textSize = 12.5f
+                cornerRadius = cornerPx
+                backgroundTintList = restoreBg
+                setTextColor(restoreColor)
+                strokeColor = ContextCompat.getColorStateList(requireContext(), R.color.primary)
+                setOnClickListener { viewModel.restoreEntry(entry.id) }
+            }
+            val delete = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = actionGap
+                }
+                setText(R.string.action_delete_forever)
+                isAllCaps = false
+                textSize = 12.5f
+                cornerRadius = cornerPx
+                backgroundTintList = dangerBg
+                setTextColor(dangerColor)
+                strokeColor = ContextCompat.getColorStateList(requireContext(), R.color.danger)
+                setOnClickListener { confirmPermanentlyDelete(entry) }
+            }
+            actions.addView(restore)
+            actions.addView(delete)
+            row.addView(details)
+            row.addView(actions)
+            binding.llRecycleBinContainer.addView(row)
+        }
+    }
+
     private fun observeUiState() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -287,6 +422,12 @@ class SettingsFragment : Fragment() {
                         .collect { finances ->
                             renderFinanceList(finances)
                         }
+                }
+                launch {
+                    viewModel.uiState
+                        .map { it.deletedEntries }
+                        .distinctUntilChanged()
+                        .collect { deleted -> renderRecycleBin(deleted) }
                 }
             }
         }

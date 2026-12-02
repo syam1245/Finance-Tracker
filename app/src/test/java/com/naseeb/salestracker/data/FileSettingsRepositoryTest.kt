@@ -20,9 +20,24 @@ class FileSettingsRepositoryTest {
         assertFalse(repo.addFinanceOption("total count"))
         assertFalse(repo.addFinanceOption("DATE"))
         assertFalse(repo.addFinanceOption("Shop Name"))
+        assertFalse(repo.addFinanceOption("Bad\nProvider"))
 
         assertTrue(repo.addFinanceOption("Custom Finance"))
         assertFalse(repo.renameFinanceOption("Custom Finance", "TOTAL FINANCE"))
+        assertFalse(repo.renameFinanceOption("Custom Finance", "Bad\tProvider"))
+    }
+
+    @Test
+    fun `shop and finance names are trimmed and control characters are rejected`() = runTest {
+        val repo = FileSettingsRepository(FakeFileStore())
+        repo.load()
+
+        assertTrue(repo.addShop("  new shop  "))
+        assertTrue(repo.settings.value.shopList.contains("NEW SHOP"))
+        assertFalse(repo.addShop("bad\nshop"))
+        assertTrue(repo.addFinanceOption("  New Finance  "))
+        assertTrue(repo.settings.value.financeOptions.contains("New Finance"))
+        assertFalse(repo.addFinanceOption("bad\rfinance"))
     }
 
     @Test

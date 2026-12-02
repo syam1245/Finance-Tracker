@@ -14,6 +14,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.decodeFromJsonElement
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -29,7 +30,7 @@ class FileSalesRepository @Inject constructor(
 
     private fun getKnownShops(): List<String> {
         val baseShops = settingsRepository?.settings?.value?.shopList ?: com.naseeb.salestracker.data.model.Shops.ALL
-        val repoShops = _entries.value.map { it.shop }
+        val repoShops = (_entries.value + _deletedEntries.value).map { it.shop }
         return (baseShops + repoShops).filter { it.isNotBlank() }.distinct()
     }
 
@@ -43,6 +44,17 @@ class FileSalesRepository @Inject constructor(
 
     private val _entries = MutableStateFlow<List<SalesEntry>>(emptyList())
     override val entries: StateFlow<List<SalesEntry>> = _entries.asStateFlow()
+
+    private val _deletedEntries = MutableStateFlow<List<SalesEntry>>(emptyList())
+    override val deletedEntries: StateFlow<List<SalesEntry>> = _deletedEntries.asStateFlow()
+
+    private fun publishStoredEntries(entries: List<SalesEntry>) {
+        val sorted = sortEntries(entries)
+        _entries.value = sorted.filterNot { it.isDeleted }
+        _deletedEntries.value = sorted.filter { it.isDeleted }
+    }
+
+    private fun storedEntries(): List<SalesEntry> = _entries.value + _deletedEntries.value
 
     private val _loadReport = MutableStateFlow<LoadReport?>(null)
     override val loadReport: StateFlow<LoadReport?> = _loadReport.asStateFlow()
@@ -64,6 +76,7 @@ class FileSalesRepository @Inject constructor(
             state = RepoState.LoadFailed(e)
             _loadError.value = e
             _entries.value = emptyList()
+            _deletedEntries.value = emptyList()
             _loadReport.value = null
             return
         }
@@ -75,6 +88,7 @@ class FileSalesRepository @Inject constructor(
             needsBackup = false
             rawFileText = null
             _entries.value = emptyList()
+            _deletedEntries.value = emptyList()
             _loadReport.value = LoadReport(0, 0)
             return
         }
@@ -135,7 +149,7 @@ class FileSalesRepository @Inject constructor(
             }
 
             needsBackup = skipped > 0
-            _entries.value = sortEntries(loadedEntries)
+            publishStoredEntries(loadedEntries)
             _loadReport.value = LoadReport(loadedEntries.size, skipped)
         }
     }
@@ -179,17 +193,17 @@ class FileSalesRepository @Inject constructor(
         if (errors.isNotEmpty()) return SaveResult.Invalid(errors)
 
         val currentList = _entries.value
-        if (currentList.any { it.id == entry.id }) {
+        if (storedEntries().any { it.id == entry.id }) {
             return SaveResult.Duplicate(entry.id)
         }
 
         val duplicate = currentList.find { it.date == entry.date && it.shop.equals(entry.shop, ignoreCase = true) }
         if (duplicate != null) return SaveResult.Duplicate(duplicate.id)
 
-        val newList = sortEntries(currentList + entry)
+        val newList = sortEntries(storedEntries() + entry.copy(isDeleted = false))
         try {
             writeToStore(newList)
-            _entries.value = newList
+            publishStoredEntries(newList)
             return SaveResult.Saved(entry)
         } catch (e: Exception) {
             return SaveResult.IoFailure(e)
@@ -211,10 +225,10 @@ class FileSalesRepository @Inject constructor(
         val duplicate = currentList.find { it.date == entry.date && it.shop.equals(entry.shop, ignoreCase = true) && it.id != entry.id }
         if (duplicate != null) return SaveResult.Duplicate(duplicate.id)
 
-        val newList = sortEntries(currentList.map { if (it.id == entry.id) entry else it })
+        val newList = sortEntries(storedEntries().map { if (it.id == entry.id) entry.copy(isDeleted = false) else it })
         try {
             writeToStore(newList)
-            _entries.value = newList
+            publishStoredEntries(newList)
             return SaveResult.Saved(entry)
         } catch (e: Exception) {
             return SaveResult.IoFailure(e)
@@ -227,16 +241,112 @@ class FileSalesRepository @Inject constructor(
             return DeleteResult.IoFailure(currentState.cause)
         }
 
-        val currentList = _entries.value
-        if (currentList.none { it.id == id }) return DeleteResult.NotFound
-
-        val newList = currentList.filter { it.id != id }
+        val allEntries = storedEntries()
+        val target = allEntries.firstOrNull { it.id == id && !it.isDeleted } ?: return DeleteResult.NotFound
+        val newList = allEntries.map { if (it.id == target.id) it.copy(isDeleted = true) else it }
         try {
             writeToStore(newList)
-            _entries.value = newList
+            publishStoredEntries(newList)
             return DeleteResult.Deleted
         } catch (e: Exception) {
             return DeleteResult.IoFailure(e)
+        }
+    }
+
+    override suspend fun deleteItem(entryId: String, itemId: String): DeleteResult = mutex.withLock {
+        val currentState = ensureLoaded()
+        if (currentState is RepoState.LoadFailed) {
+            return DeleteResult.IoFailure(currentState.cause)
+        }
+
+        val allEntries = storedEntries()
+        val targetEntry = allEntries.firstOrNull { it.id == entryId && !it.isDeleted } ?: return DeleteResult.NotFound
+        val targetItem = targetEntry.items.firstOrNull { it.id == itemId } ?: return DeleteResult.NotFound
+
+        val newList = if (targetEntry.items.size <= 1) {
+            allEntries.map { if (it.id == targetEntry.id) it.copy(isDeleted = true) else it }
+        } else {
+            val remaining = targetEntry.items.filterNot { it.id == itemId }
+            val deletedItemEntry = SalesEntry(
+                id = UUID.randomUUID().toString(),
+                date = targetEntry.date,
+                shop = targetEntry.shop,
+                items = listOf(targetItem),
+                isDeleted = true
+            )
+            sortEntries(
+                allEntries.map { if (it.id == targetEntry.id) it.copy(items = remaining) else it } + deletedItemEntry
+            )
+        }
+
+        return try {
+            writeToStore(newList)
+            publishStoredEntries(newList)
+            DeleteResult.Deleted
+        } catch (e: Exception) {
+            DeleteResult.IoFailure(e)
+        }
+    }
+
+    override suspend fun restore(id: String): SaveResult = mutex.withLock {
+        val currentState = ensureLoaded()
+        if (currentState is RepoState.LoadFailed) return SaveResult.IoFailure(currentState.cause)
+        val deleted = _deletedEntries.value.firstOrNull { it.id == id } ?: return SaveResult.NotFound
+        val duplicate = _entries.value.firstOrNull { it.date == deleted.date && it.shop.equals(deleted.shop, ignoreCase = true) }
+        if (duplicate != null) {
+            if (duplicate.items.isNotEmpty() && deleted.items.isNotEmpty()) {
+                val merged = duplicate.copy(items = duplicate.items + deleted.items)
+                val updated = sortEntries(
+                    storedEntries()
+                        .filterNot { it.id == deleted.id }
+                        .map { if (it.id == duplicate.id) merged else it }
+                )
+                return try {
+                    writeToStore(updated)
+                    publishStoredEntries(updated)
+                    SaveResult.Saved(merged)
+                } catch (e: Exception) {
+                    SaveResult.IoFailure(e)
+                }
+            }
+            return SaveResult.Duplicate(duplicate.id)
+        }
+        val restored = deleted.copy(isDeleted = false)
+        val updated = sortEntries(storedEntries().map { if (it.id == id) restored else it })
+        return try {
+            writeToStore(updated)
+            publishStoredEntries(updated)
+            SaveResult.Saved(restored)
+        } catch (e: Exception) {
+            SaveResult.IoFailure(e)
+        }
+    }
+
+    override suspend fun permanentlyDelete(id: String): DeleteResult = mutex.withLock {
+        val currentState = ensureLoaded()
+        if (currentState is RepoState.LoadFailed) return DeleteResult.IoFailure(currentState.cause)
+        if (_deletedEntries.value.none { it.id == id }) return DeleteResult.NotFound
+        val updated = storedEntries().filterNot { it.id == id }
+        return try {
+            writeToStore(updated)
+            publishStoredEntries(updated)
+            DeleteResult.Deleted
+        } catch (e: Exception) {
+            DeleteResult.IoFailure(e)
+        }
+    }
+
+    override suspend fun emptyRecycleBin(): WipeResult = mutex.withLock {
+        val currentState = ensureLoaded()
+        if (currentState is RepoState.LoadFailed) return WipeResult.IoFailure(currentState.cause)
+        val deletedCount = _deletedEntries.value.size
+        val updated = _entries.value
+        return try {
+            writeToStore(updated)
+            publishStoredEntries(updated)
+            WipeResult.Wiped(deletedCount)
+        } catch (e: Exception) {
+            WipeResult.IoFailure(e)
         }
     }
 
@@ -246,10 +356,10 @@ class FileSalesRepository @Inject constructor(
             return WipeResult.IoFailure(currentState.cause)
         }
 
-        val count = _entries.value.size
+        val count = storedEntries().size
         try {
             writeToStore(emptyList())
-            _entries.value = emptyList()
+            publishStoredEntries(emptyList())
             return WipeResult.Wiped(count)
         } catch (e: Exception) {
             return WipeResult.IoFailure(e)
@@ -266,8 +376,10 @@ class FileSalesRepository @Inject constructor(
         var skippedDuplicates = 0
         var skippedInvalid = 0
 
+        val deletedRecords = _deletedEntries.value
         val currentMap = _entries.value.associateBy { it.id }.toMutableMap()
         val existingDateShopKeys = _entries.value.map { "${it.date}|${it.shop.trim().lowercase()}" }.toMutableSet()
+        val existingIds = storedEntries().map { it.id }.toMutableSet()
         val knownShops = getKnownShops()
 
         for (entry in entries) {
@@ -277,7 +389,7 @@ class FileSalesRepository @Inject constructor(
                 continue
             }
 
-            if (currentMap.containsKey(entry.id)) {
+            if (existingIds.contains(entry.id)) {
                 skippedDuplicates++
                 continue
             }
@@ -290,6 +402,7 @@ class FileSalesRepository @Inject constructor(
 
             existingDateShopKeys.add(key)
             currentMap[entry.id] = entry
+            existingIds.add(entry.id)
             imported++
         }
 
@@ -297,10 +410,10 @@ class FileSalesRepository @Inject constructor(
             return ImportResult.Imported(imported, skippedDuplicates, skippedInvalid)
         }
 
-        val newList = sortEntries(currentMap.values.toList())
+        val newList = sortEntries(deletedRecords + currentMap.values)
         try {
             writeToStore(newList)
-            _entries.value = newList
+            publishStoredEntries(newList)
             return ImportResult.Imported(imported, skippedDuplicates, skippedInvalid)
         } catch (e: Exception) {
             return ImportResult.IoFailure(e)
@@ -310,7 +423,7 @@ class FileSalesRepository @Inject constructor(
     override suspend fun renameShop(oldName: String, newName: String): Boolean = mutex.withLock {
         val currentState = ensureLoaded()
         if (currentState is RepoState.LoadFailed) return false
-        val currentList = _entries.value
+        val currentList = storedEntries()
         val updatedList = currentList.map { entry ->
             if (entry.shop.equals(oldName, ignoreCase = true)) {
                 entry.copy(shop = newName)
@@ -320,7 +433,7 @@ class FileSalesRepository @Inject constructor(
         }
         return try {
             writeToStore(updatedList)
-            _entries.value = updatedList
+            publishStoredEntries(updatedList)
             true
         } catch (_: Exception) {
             false
@@ -330,7 +443,7 @@ class FileSalesRepository @Inject constructor(
     override suspend fun renameFinanceKey(oldKey: String, newKey: String): Boolean = mutex.withLock {
         val currentState = ensureLoaded()
         if (currentState is RepoState.LoadFailed) return false
-        val currentList = _entries.value
+        val currentList = storedEntries()
         val updatedList = currentList.map { entry ->
             val resolved = entry.getResolvedFinances().toMutableMap()
             val matchedKey = resolved.keys.firstOrNull { it.equals(oldKey, ignoreCase = true) }
@@ -339,13 +452,14 @@ class FileSalesRepository @Inject constructor(
                 resolved[newKey] = value
             }
             entry.copy(
-                financeValues = resolved,
-                bajaj = null, idfc = null, hdb = null, tvs = null, poonwala = null, others = null
+                financeValues = if (entry.items.isEmpty()) resolved else emptyMap(),
+                bajaj = null, idfc = null, hdb = null, tvs = null, poonwala = null, others = null,
+                items = entry.items.map { item -> if (item.financeProvider.equals(oldKey, ignoreCase = true)) item.copy(financeProvider = newKey) else item }
             )
         }
         return try {
             writeToStore(updatedList)
-            _entries.value = updatedList
+            publishStoredEntries(updatedList)
             true
         } catch (_: Exception) {
             false
@@ -355,7 +469,7 @@ class FileSalesRepository @Inject constructor(
     override suspend fun deleteFinanceKey(key: String): Boolean = mutex.withLock {
         val currentState = ensureLoaded()
         if (currentState is RepoState.LoadFailed) return false
-        val currentList = _entries.value
+        val currentList = storedEntries()
         val updatedList = currentList.map { entry ->
             val resolved = entry.getResolvedFinances().toMutableMap()
             val matchedKey = resolved.keys.firstOrNull { it.equals(key, ignoreCase = true) }
@@ -369,7 +483,7 @@ class FileSalesRepository @Inject constructor(
         }
         return try {
             writeToStore(updatedList)
-            _entries.value = updatedList
+            publishStoredEntries(updatedList)
             true
         } catch (_: Exception) {
             false

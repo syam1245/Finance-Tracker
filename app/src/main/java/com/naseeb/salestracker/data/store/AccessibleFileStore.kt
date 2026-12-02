@@ -1,7 +1,11 @@
 package com.naseeb.salestracker.data.store
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -11,7 +15,7 @@ class AccessibleFileStore(
     private val ioDispatcher: CoroutineDispatcher,
     private val fileName: String = "sales_data.json",
     private val legacyFileName: String = "sales_data.jsonl",
-    overridePrimaryDir: File? = null,
+    private val overridePrimaryDir: File? = null,
     overrideSecondaryDir: File? = null,
     overrideLegacyDir: File? = null
 ) : FileStore {
@@ -66,6 +70,7 @@ class AccessibleFileStore(
                     primaryStore.write(encodeEnvelope(selected.revision, selected.text))
                 } catch (_: Exception) {}
             }
+            mirrorToPublicDocuments(selected.text)
             return@withContext selected.text
         }
 
@@ -109,6 +114,70 @@ class AccessibleFileStore(
             } catch (_: Exception) {
                 throw primaryException
             }
+        }
+        mirrorToPublicDocuments(text)
+    }
+
+    private fun mirrorToPublicDocuments(cleanText: String) {
+        if (overridePrimaryDir != null) return
+        val appContext = context ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = appContext.contentResolver
+                val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/SalesTracker"
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                val selection =
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+                val selectionArgs = arrayOf("$relativePath%", fileName)
+
+                val existingUri = resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                        ContentUris.withAppendedId(collection, id)
+                    } else null
+                }
+
+                val targetUri = existingUri ?: resolver.insert(
+                    collection,
+                    ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                ) ?: return
+
+                try {
+                    resolver.openOutputStream(targetUri, "rwt")?.use { out ->
+                        out.write(cleanText.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                } finally {
+                    if (existingUri == null) {
+                        resolver.update(
+                            targetUri,
+                            ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                            null,
+                            null
+                        )
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val publicDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                    "SalesTracker"
+                )
+                if (!publicDir.exists()) {
+                    publicDir.mkdirs()
+                }
+                if (publicDir.exists() && publicDir.canWrite()) {
+                    File(publicDir, fileName).writeText(cleanText, Charsets.UTF_8)
+                }
+            }
+        } catch (_: Exception) {
+            // Keep app-private atomic store authoritative if public mirror is unavailable.
         }
     }
 

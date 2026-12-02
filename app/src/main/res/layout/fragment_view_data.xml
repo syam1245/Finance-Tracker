@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <!-- Filter Card -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        app:cardCornerRadius="20dp"
+        android:layout_marginBottom="10dp"
+        app:cardCornerRadius="14dp"
         app:cardElevation="1dp"
         app:strokeColor="@color/card_border"
         app:strokeWidth="1dp">
@@ -19,16 +23,14 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:baselineAligned="false"
+            android:orientation="vertical"
             android:padding="12dp">
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.SalesTracker.TextInputLayout.Curved.Dropdown"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="8dp"
                 android:hint="@string/label_filter_by_store">
 
                 <AutoCompleteTextView
@@ -42,14 +44,12 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/tilFilterDateRange"
                 style="@style/Widget.SalesTracker.TextInputLayout.Curved"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
                 android:hint="@string/label_filter_by_date_range"
-                app:startIconDrawable="@drawable/ic_calendar"
+                app:endIconDrawable="@drawable/ic_calendar"
                 app:endIconMode="custom"
-                app:endIconContentDescription="@string/action_clear_date_range">
+                app:endIconContentDescription="@string/label_filter_by_date_range">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/etFilterDateRange"
@@ -64,6 +64,54 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnShareWhatsApp"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/action_share_whatsapp_short"
+            android:textAllCaps="false"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/accent"
+            app:cornerRadius="12dp"
+            app:icon="@drawable/ic_export"
+            app:iconGravity="textStart"
+            app:iconPadding="6dp"
+            app:iconSize="18dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExportFilteredCsv"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="@string/action_export_filtered_csv"
+            android:textAllCaps="false"
+            android:textColor="@color/primary_dark"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            app:cornerRadius="12dp"
+            app:icon="@drawable/ic_export"
+            app:iconGravity="textStart"
+            app:iconPadding="6dp"
+            app:iconSize="18dp"
+            app:iconTint="@color/primary_dark"
+            app:strokeColor="@color/primary" />
+    </LinearLayout>
+
     <!-- Table Container -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
@@ -74,21 +122,27 @@
         app:strokeColor="@color/card_border"
         app:strokeWidth="1dp">
 
-        <FrameLayout
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="match_parent"
+            android:orientation="vertical">
 
-            <com.naseeb.salestracker.ui.TableHorizontalScrollView
-                android:id="@+id/hsvTable"
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:fillViewport="true"
-                android:overScrollMode="ifContentScrolls">
+                android:layout_height="0dp"
+                android:layout_weight="1">
 
-                <LinearLayout
-                    android:layout_width="wrap_content"
+                <com.naseeb.salestracker.ui.TableHorizontalScrollView
+                    android:id="@+id/hsvTable"
+                    android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:orientation="vertical">
+                    android:fillViewport="true"
+                    android:overScrollMode="ifContentScrolls">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:orientation="vertical">
 
                     <!-- Table Header -->
                     <LinearLayout
@@ -122,7 +176,7 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="180dp"
+                            android:layout_width="145dp"
                             android:layout_height="wrap_content"
                             android:paddingStart="8dp"
                             android:paddingEnd="8dp"
@@ -132,7 +186,53 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="60dp"
+                            android:layout_width="64dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_type"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="120dp"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/col_model"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="46dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_qty"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="82dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_unit_cost"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="96dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_payment"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="48dp"
                             android:layout_height="wrap_content"
                             android:gravity="center"
                             android:text="@string/col_cd"
@@ -141,7 +241,7 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="65dp"
+                            android:layout_width="52dp"
                             android:layout_height="wrap_content"
                             android:gravity="center"
                             android:text="@string/col_mobile"
@@ -150,10 +250,10 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="90dp"
+                            android:layout_width="78dp"
                             android:layout_height="wrap_content"
                             android:gravity="center"
-                            android:text="@string/col_total_count"
+                            android:text="@string/col_ready_cash"
                             android:textColor="@color/text_label"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -166,7 +266,7 @@
                             android:orientation="horizontal" />
 
                         <TextView
-                            android:layout_width="100dp"
+                            android:layout_width="88dp"
                             android:layout_height="wrap_content"
                             android:gravity="center"
                             android:text="@string/col_total_finance"
@@ -203,7 +303,46 @@
                 android:textSize="14sp"
                 android:visibility="gone" />
 
-        </FrameLayout>
+            </FrameLayout>
+
+            <!-- Non-repeating Table Total Summary Bar -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/table_border" />
+
+            <LinearLayout
+                android:id="@+id/llTableSummaryBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/primary_light"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="10dp">
+
+                <TextView
+                    android:id="@+id/tvTableSummaryCount"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/text_label"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/tvTableSummaryTotal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+        </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
     <!-- Bottom Quick-Access Navigation Footer -->
@@ -292,3 +431,124 @@
     </com.google.android.material.card.MaterialCardView>
 
 </LinearLayout>
+
+    <!-- Themed Delete Confirmation Warning Card Overlay -->
+    <FrameLayout
+        android:id="@+id/flDeleteConfirmOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#800F172A"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDeleteWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_margin="24dp"
+            app:cardBackgroundColor="@color/white"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="14dp"
+            app:strokeColor="@color/danger"
+            app:strokeWidth="1.5dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- Rose-Red Warning Header -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/danger_light"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="20dp"
+                    android:paddingTop="16dp"
+                    android:paddingEnd="20dp"
+                    android:paddingBottom="14dp">
+
+                    <FrameLayout
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_card_rounded"
+                        android:backgroundTint="@color/danger">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@string/action_delete"
+                            android:src="@drawable/ic_delete"
+                            app:tint="@color/white" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvDeleteConfirmTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/dialog_delete_title"
+                        android:textColor="@color/danger_dark"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#FECDD3" />
+
+                <!-- Body & Actions -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <TextView
+                        android:id="@+id/tvDeleteConfirmMessage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="18dp"
+                        android:lineSpacingExtra="3dp"
+                        android:textColor="@color/text_main"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDeleteConfirm"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/action_delete"
+                        android:textAllCaps="false"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/danger"
+                        app:cornerRadius="10dp"
+                        app:icon="@drawable/ic_delete"
+                        app:iconGravity="textStart" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDeleteCancel"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/action_cancel"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text_main"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/card_border" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
+
+</FrameLayout>

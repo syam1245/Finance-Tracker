@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -190,45 +190,74 @@
                     android:textSize="12sp"
                     android:layout_marginBottom="16dp" />
 
-                <LinearLayout
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:baselineAligned="false"
-                    android:layout_marginBottom="10dp">
+                    android:layout_marginBottom="14dp"
+                    app:cardBackgroundColor="@color/warning_light"
+                    app:cardCornerRadius="12dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="@color/warning"
+                    app:strokeWidth="1dp">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnExportCsv"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/btn_export_csv"
-                        android:textAllCaps="false"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        app:icon="@drawable/ic_export"
-                        app:iconGravity="textStart"
-                        app:cornerRadius="24dp"
-                        app:backgroundTint="@color/accent" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="12dp">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnImportCsv"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:layout_marginStart="6dp"
-                        android:text="@string/btn_import_csv"
-                        android:textAllCaps="false"
-                        android:textSize="13sp"
-                        android:textColor="@color/accent"
-                        app:strokeColor="@color/accent"
-                        app:icon="@drawable/ic_import"
-                        app:iconTint="@color/accent"
-                        app:iconGravity="textStart"
-                        app:cornerRadius="24dp" />
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
+                            android:drawablePadding="6dp"
+                            android:text="@string/protect_records_title"
+                            android:textColor="@color/warning_dark"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            app:drawableStartCompat="@drawable/ic_warning"
+                            app:drawableTint="@color/warning_dark" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/protect_records_message"
+                            android:textColor="@color/text_main"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnExportCsv"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/btn_export_all_csv"
+                    android:textAllCaps="false"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    app:icon="@drawable/ic_export"
+                    app:iconGravity="textStart"
+                    app:cornerRadius="12dp"
+                    app:backgroundTint="@color/accent" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnImportCsv"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/btn_import_csv"
+                    android:textAllCaps="false"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/accent"
+                    app:strokeColor="@color/accent"
+                    app:icon="@drawable/ic_import"
+                    app:iconTint="@color/accent"
+                    app:iconGravity="textStart"
+                    app:cornerRadius="12dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnWipeData"
@@ -236,21 +265,125 @@
                     android:layout_height="48dp"
                     android:text="@string/btn_wipe_records"
                     android:textAllCaps="false"
-                    android:textSize="13sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold"
                     app:icon="@drawable/ic_delete"
                     app:iconGravity="textStart"
-                    app:cornerRadius="24dp"
+                    app:cornerRadius="12dp"
                     app:backgroundTint="@color/danger" />
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 4: Storage & Reset -->
+        <!-- Card 4: Recycle Bin (Collapsible, Rose-Red Accent) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="20dp"
+            android:layout_marginBottom="16dp"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="2dp"
+            app:strokeColor="@color/danger"
+            app:strokeWidth="1dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/llRecycleBinHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/danger_light"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@string/section_recycle_bin"
+                        android:src="@drawable/ic_delete"
+                        app:tint="@color/danger_dark" />
+
+                    <TextView
+                        android:id="@+id/tvRecycleBinTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/section_recycle_bin"
+                        android:textColor="@color/danger_dark"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvRecycleBinToggle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_card_rounded"
+                        android:backgroundTint="@color/white"
+                        android:paddingStart="10dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="4dp"
+                        android:text="@string/action_show_recycle_bin"
+                        android:textColor="@color/danger_dark"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/llRecycleBinContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvRecycleBinEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="10dp"
+                        android:text="@string/recycle_bin_empty_message"
+                        android:textColor="@color/text_muted"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/llRecycleBinContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnEmptyRecycleBin"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/action_empty_recycle_bin"
+                        android:textAllCaps="false"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/danger"
+                        app:cornerRadius="12dp"
+                        app:icon="@drawable/ic_delete"
+                        app:iconGravity="textStart" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Card 5: Storage & Reset -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardCornerRadius="14dp"
             app:cardElevation="2dp"
             app:strokeColor="@color/card_border"
             app:strokeWidth="1dp">
@@ -259,29 +392,39 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="16dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="10dp"
+                    android:drawablePadding="8dp"
+                    android:letterSpacing="0.05"
                     android:text="@string/section_storage_info"
-                    android:textColor="@color/text_muted"
+                    android:textColor="@color/accent_dark"
                     android:textSize="12sp"
                     android:textStyle="bold"
-                    android:letterSpacing="0.05" />
+                    app:drawableStartCompat="@drawable/bg_section_dot_general" />
 
-                <TextView
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/storage_info_details"
-                    android:textColor="@color/text_main"
-                    android:textSize="13sp"
-                    android:lineSpacingExtra="4dp"
-                    android:background="@drawable/bg_card_rounded"
-                    android:backgroundTint="#F1F5F9"
-                    android:padding="14dp"
-                    android:layout_marginBottom="16dp" />
+                    android:layout_marginBottom="14dp"
+                    app:cardBackgroundColor="@color/accent_light"
+                    app:cardCornerRadius="12dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="@color/accent"
+                    app:strokeWidth="1dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="4dp"
+                        android:padding="14dp"
+                        android:text="@string/storage_info_details"
+                        android:textColor="@color/text_main"
+                        android:textSize="13sp" />
+                </com.google.android.material.card.MaterialCardView>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnResetDefaults"
@@ -290,9 +433,16 @@
                     android:layout_height="46dp"
                     android:text="@string/btn_reset_defaults"
                     android:textAllCaps="false"
-                    android:textColor="@color/text_muted"
-                    app:strokeColor="@color/card_border"
-                    app:cornerRadius="23dp" />
+                    android:textColor="@color/warning_dark"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/warning_light"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_warning"
+                    app:iconGravity="textStart"
+                    app:iconTint="@color/warning_dark"
+                    app:strokeColor="@color/warning"
+                    app:strokeWidth="1dp" />
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

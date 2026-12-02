@@ -53,7 +53,7 @@
     <!-- Shop Name -->
     <TextView
         android:id="@+id/tvShop"
-        android:layout_width="180dp"
+        android:layout_width="145dp"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_shop_badge"
         android:paddingStart="8dp"
@@ -64,12 +64,68 @@
         android:textSize="12sp"
         android:textStyle="bold"
         android:ellipsize="end"
+        android:maxLines="1"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground" />
+
+    <!-- Product Type -->
+    <TextView
+        android:id="@+id/tvCategory"
+        android:layout_width="64dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/text_main"
+        android:textSize="12.5sp"
+        android:textStyle="bold" />
+
+    <!-- Model Name -->
+    <TextView
+        android:id="@+id/tvModel"
+        android:layout_width="120dp"
+        android:layout_height="wrap_content"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:textColor="@color/text_main"
+        android:textSize="13sp"
+        android:ellipsize="end"
+        android:maxLines="1" />
+
+    <!-- Qty -->
+    <TextView
+        android:id="@+id/tvTotalCount"
+        android:layout_width="46dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/primary_dark"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <!-- Unit Cost -->
+    <TextView
+        android:id="@+id/tvUnitCost"
+        android:layout_width="82dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/text_main"
+        android:textSize="13sp" />
+
+    <!-- Payment Method / Finance Provider -->
+    <TextView
+        android:id="@+id/tvPayment"
+        android:layout_width="96dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/accent_dark"
+        android:textSize="12.5sp"
+        android:textStyle="bold"
+        android:ellipsize="end"
         android:maxLines="1" />
 
     <!-- CD -->
     <TextView
         android:id="@+id/tvCd"
-        android:layout_width="60dp"
+        android:layout_width="48dp"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:textColor="@color/text_main"
@@ -78,21 +134,20 @@
     <!-- Mobile -->
     <TextView
         android:id="@+id/tvMobile"
-        android:layout_width="65dp"
+        android:layout_width="52dp"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:textColor="@color/text_main"
         android:textSize="13sp" />
 
-    <!-- Total Count -->
+    <!-- Ready Cash -->
     <TextView
-        android:id="@+id/tvTotalCount"
-        android:layout_width="90dp"
+        android:id="@+id/tvReadyCash"
+        android:layout_width="78dp"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:textColor="@color/primary_dark"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:textColor="@color/text_main"
+        android:textSize="13sp" />
 
     <!-- Dynamic Finance Columns -->
     <LinearLayout
@@ -104,7 +159,7 @@
     <!-- Total Finance -->
     <TextView
         android:id="@+id/tvTotalFinance"
-        android:layout_width="100dp"
+        android:layout_width="88dp"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:textColor="@color/primary_dark"

@@ -2,6 +2,7 @@ package com.naseeb.salestracker.data
 
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.data.model.SalesEntryValidator
+import com.naseeb.salestracker.data.model.SaleItem
 import com.naseeb.salestracker.data.model.SalesEntryValidator.Code.*
 import com.naseeb.salestracker.data.repo.FileSalesRepository
 import com.naseeb.salestracker.data.repo.SaveResult
@@ -142,7 +143,7 @@ class FileSalesRepositoryTest {
     }
 
     @Test
-    fun `T12 delete removes the row  delete of an unknown id returns NotFound`() = runTest {
+    fun `T12 delete moves the row to recycle bin and unknown id returns NotFound`() = runTest {
         repo.load()
         val e1 = SalesEntry(date = "2026-10-06", shop = "D WEB", cd = 0, mobile = 0, bajaj = 0, idfc = 0, hdb = 0, tvs = 0, poonwala = 0, others = 0)
         repo.add(e1)
@@ -152,6 +153,97 @@ class FileSalesRepositoryTest {
         val resultFound = repo.delete(e1.id)
         assertEquals(DeleteResult.Deleted, resultFound)
         assertTrue(repo.entries.value.isEmpty())
+        assertEquals(e1.id, repo.deletedEntries.value.single().id)
+        assertTrue(repo.deletedEntries.value.single().isDeleted)
+    }
+
+    @Test
+    fun `restore returns record to active entries`() = runTest {
+        repo.load()
+        val entry = SalesEntry(date = "2026-10-06", shop = "D WEB", cd = 1)
+        repo.add(entry)
+        repo.delete(entry.id)
+
+        val result = repo.restore(entry.id)
+
+        assertTrue(result is SaveResult.Saved)
+        assertEquals(entry.id, repo.entries.value.single().id)
+        assertTrue(repo.deletedEntries.value.isEmpty())
+    }
+
+    @Test
+    fun `soft deleted records remain in recycle bin after reload`() = runTest {
+        repo.load()
+        val entry = SalesEntry(id = "reloaded", date = "2026-10-06", shop = "D WEB", cd = 1)
+        repo.add(entry)
+        repo.delete(entry.id)
+
+        val reloadedRepository = FileSalesRepository(fileStore)
+        reloadedRepository.load()
+
+        assertTrue(reloadedRepository.entries.value.isEmpty())
+        assertEquals(entry.id, reloadedRepository.deletedEntries.value.single().id)
+    }
+
+    @Test
+    fun `restore reports duplicate active date and shop`() = runTest {
+        repo.load()
+        val deleted = SalesEntry(id = "deleted", date = "2026-10-06", shop = "D WEB", cd = 1)
+        val active = SalesEntry(id = "active", date = "2026-10-06", shop = "D WEB", cd = 2)
+        repo.add(deleted)
+        repo.delete(deleted.id)
+        repo.add(active)
+
+        val result = repo.restore(deleted.id)
+
+        assertEquals(SaveResult.Duplicate(active.id), result)
+        assertEquals(active.id, repo.entries.value.single().id)
+        assertEquals(deleted.id, repo.deletedEntries.value.single().id)
+    }
+
+    @Test
+    fun `permanent delete and empty recycle bin remove only deleted rows`() = runTest {
+        repo.load()
+        val first = SalesEntry(id = "first", date = "2026-10-06", shop = "D WEB")
+        val second = SalesEntry(id = "second", date = "2026-10-07", shop = "D WEB")
+        val active = SalesEntry(id = "active", date = "2026-10-08", shop = "D WEB")
+        repo.add(first)
+        repo.add(second)
+        repo.add(active)
+        repo.delete(first.id)
+        repo.delete(second.id)
+
+        assertEquals(DeleteResult.Deleted, repo.permanentlyDelete(first.id))
+        assertEquals(1, repo.deletedEntries.value.size)
+        assertEquals(WipeResult.Wiped(1), repo.emptyRecycleBin())
+        assertTrue(repo.deletedEntries.value.isEmpty())
+        assertEquals(active.id, repo.entries.value.single().id)
+    }
+
+    @Test
+    fun `deleteItem moves deleted item to recycle bin and restore merges it back into active entry`() = runTest {
+        repo.load()
+        val samsung = com.naseeb.salestracker.data.model.SaleItem(
+            "s1", com.naseeb.salestracker.data.model.SaleItem.CATEGORY_MOBILE,
+            "Samsung", 1, 28_000, com.naseeb.salestracker.data.model.SaleItem.PAYMENT_FINANCE, "TVS"
+        )
+        val vivo = com.naseeb.salestracker.data.model.SaleItem(
+            "v1", com.naseeb.salestracker.data.model.SaleItem.CATEGORY_MOBILE,
+            "Vivo", 1, 23_000, com.naseeb.salestracker.data.model.SaleItem.PAYMENT_READY_CASH
+        )
+        val entry = SalesEntry(id = "e-items", date = "2026-12-02", shop = "D WEB", items = listOf(samsung, vivo))
+        repo.add(entry)
+
+        assertEquals(DeleteResult.Deleted, repo.deleteItem(entry.id, samsung.id))
+        assertEquals(listOf(vivo), repo.entries.value.single().items)
+        val binEntry = repo.deletedEntries.value.single()
+        assertEquals(listOf(samsung), binEntry.items)
+        assertTrue(binEntry.isDeleted)
+
+        val restored = repo.restore(binEntry.id)
+        assertTrue(restored is SaveResult.Saved)
+        assertTrue(repo.deletedEntries.value.isEmpty())
+        assertEquals(listOf(vivo, samsung), repo.entries.value.single().items)
     }
 
     @Test
@@ -366,6 +458,27 @@ class FileSalesRepositoryTest {
         assertEquals(0, updated.getFinanceValue("Bajaj"))
         assertNull(updated.bajaj)
         assertEquals(0, updated.totalFinance)
+    }
+
+    @Test
+    fun `deleting finance option preserves itemized historical providers`() = runTest {
+        val store = FakeFileStore()
+        val repository = FileSalesRepository(store)
+        repository.load()
+        val entry = SalesEntry(
+            id = "itemized", date = "2026-10-06", shop = "D WEB",
+            items = listOf(
+                SaleItem("sale-1", SaleItem.CATEGORY_MOBILE, "Galaxy A55", 1, 30000,
+                    SaleItem.PAYMENT_FINANCE, "Bajaj")
+            )
+        )
+        repository.add(entry)
+
+        assertTrue(repository.deleteFinanceKey("Bajaj"))
+
+        val saved = repository.entries.value.single()
+        assertEquals(entry.items, saved.items)
+        assertEquals(1, saved.getFinanceValue("Bajaj"))
     }
 
     @Test
