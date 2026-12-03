@@ -227,6 +227,7 @@
                             android:layout_height="wrap_content"
                             android:inputType="number"
                             android:digits="0123456789"
+                            android:imeOptions="actionDone"
                             android:singleLine="true" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>

@@ -213,10 +213,10 @@ class SalesViewModel @Inject constructor(
         ) { allEntries, shopFilter, dateRange ->
             val (startFilter, endFilter) = dateRange
 
-            val shopFiltered = if (shopFilter == "ALL") {
+            val shopFiltered = if (shopFilter == "ALL" || shopFilter.isBlank()) {
                 allEntries
             } else {
-                allEntries.filter { it.shop == shopFilter }
+                allEntries.filter { it.shop.equals(shopFilter, ignoreCase = true) }
             }
 
             val startDate = startFilter?.let {
@@ -610,17 +610,41 @@ class SalesViewModel @Inject constructor(
     }
 
     fun shareWhatsAppReport() {
+        shareWhatsAppReport(today = LocalDate.now())
+    }
+
+    internal fun shareWhatsAppReport(today: LocalDate) {
         val state = _uiState.value
-        if (state.entries.isEmpty()) {
+        val hasDateFilter = state.startDateFilter != null || state.endDateFilter != null
+        val todayIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val reportEntries = if (hasDateFilter) {
+            state.entries
+        } else {
+            state.entries.filter { it.date == todayIso }
+        }
+
+        if (reportEntries.isEmpty()) {
+            val message = if (hasDateFilter) {
+                "No data available to share."
+            } else {
+                "No data available for today (${DateFormats.formatForDisplay(today)})."
+            }
             viewModelScope.launch {
-                _events.emit(UiEvent.ShowToast("No data available to share.", ToastType.WARNING))
+                _events.emit(UiEvent.ShowToast(message, ToastType.WARNING))
             }
             return
         }
+
+        val reportDateText = if (hasDateFilter) {
+            state.dateRangeDisplayText
+        } else {
+            DateFormats.formatForDisplay(today)
+        }
+
         val report = WhatsAppReportFormatter.format(
-            entries = state.entries,
+            entries = reportEntries,
             shopFilter = state.selectedShopFilter,
-            dateRangeText = state.dateRangeDisplayText,
+            dateRangeText = reportDateText,
             financeOptions = state.financeOptions
         )
         viewModelScope.launch { _events.emit(UiEvent.ShareWhatsApp(report)) }

@@ -46,11 +46,6 @@ import java.util.UUID
 @AndroidEntryPoint
 class AddEntryFragment : Fragment() {
 
-    private val defaultMobileModelSuggestions = listOf(
-        "Samsung", "Vivo", "Oppo", "Realme", "Redmi", "Xiaomi", "OnePlus", "iPhone", "Apple",
-        "Nothing", "Motorola", "Poco", "iQOO", "Infinix", "Tecno", "Lava", "Google Pixel", "Nokia"
-    )
-
     private var _binding: FragmentAddEntryBinding? = null
     private val binding get() = _binding!!
 
@@ -126,6 +121,25 @@ class AddEntryFragment : Fragment() {
                 if (!isFinance) binding.actvFinanceProvider.setText("", false)
             }
         }
+        val dismissKeyboardOnPaymentTap = View.OnClickListener {
+            dismissKeyboardAndClearFocus()
+            val target = if (binding.togglePaymentMethod.checkedButtonId == R.id.btnFinance) {
+                binding.tilFinanceProvider
+            } else {
+                binding.btnAddSaleItem
+            }
+            smoothScrollToFocusedView(target)
+        }
+        binding.btnReadyCash.setOnClickListener(dismissKeyboardOnPaymentTap)
+        binding.btnFinance.setOnClickListener(dismissKeyboardOnPaymentTap)
+        binding.etItemUnitValue.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                dismissKeyboardAndClearFocus()
+                true
+            } else {
+                false
+            }
+        }
         binding.actvItemCategory.setOnItemClickListener { _, _, _, _ ->
             configureModelSuggestions(binding.actvItemCategory.text?.toString().orEmpty(), viewModel.uiState.value.allEntries)
         }
@@ -151,14 +165,11 @@ class AddEntryFragment : Fragment() {
         if (category == currentModelSuggestionCategory && entries === currentModelSuggestionEntries) return
         currentModelSuggestionCategory = category
         currentModelSuggestionEntries = entries
-        if (!category.equals(SaleItem.CATEGORY_MOBILE, ignoreCase = true)) {
+        val suggestions = SaleModelSuggestions.forCategory(category, entries)
+        if (suggestions.isEmpty()) {
             modelInput.setAdapter(null)
             return
         }
-        val suggestions = (defaultMobileModelSuggestions + entries.flatMap { entry -> entry.items.map { it.modelName } })
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .distinctBy(String::lowercase)
         modelInput.threshold = 1
         modelInput.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, suggestions))
     }
@@ -584,6 +595,12 @@ class AddEntryFragment : Fragment() {
             resetSaleItemEditor()
             viewModel.cancelEdit()
         }
+    }
+
+    private fun dismissKeyboardAndClearFocus() {
+        hideKeyboard()
+        activity?.currentFocus?.clearFocus()
+        binding.root.clearFocus()
     }
 
     private fun hideKeyboard() {

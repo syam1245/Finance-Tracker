@@ -341,11 +341,12 @@ class SalesViewModelTest {
     @Test
     fun `sharing empty records emits warning and populated records emits report`() = runTest {
         advanceUntilIdle()
+        val targetDate = java.time.LocalDate.of(2026, 12, 2)
         val emptyEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
-        viewModel.shareWhatsAppReport()
+        viewModel.shareWhatsAppReport(targetDate)
         advanceUntilIdle()
         val warning = emptyEvent.await() as UiEvent.ShowToast
-        assertEquals("No data available to share.", warning.message)
+        assertEquals("No data available for today (02-12-2026).", warning.message)
 
         repository.add(SalesEntry(
             id = "share-1", date = "2026-12-02", shop = Shops.ALL[0],
@@ -356,7 +357,7 @@ class SalesViewModelTest {
         ))
         advanceUntilIdle()
         val shareEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
-        viewModel.shareWhatsAppReport()
+        viewModel.shareWhatsAppReport(targetDate)
         advanceUntilIdle()
         val shared = shareEvent.await() as UiEvent.ShareWhatsApp
         assertTrue(shared.reportText.contains("Samsung phone"))
@@ -778,5 +779,70 @@ class SalesViewModelTest {
 
         assertEquals(originalShops, settingsRepository.settings.value.shopList)
         assertEquals(originalFinances, settingsRepository.settings.value.financeOptions)
+    }
+
+    @Test
+    fun `whatsapp report without date filter defaults to current date for all shops or selected shop`() = runTest {
+        // Given entries across multiple shops and multiple dates
+        val shopA = Shops.ALL[0]
+        val shopB = Shops.ALL[1]
+        val today = java.time.LocalDate.of(2026, 12, 3)
+
+        repository.add(SalesEntry(
+            id = "old-a", date = "2026-12-01", shop = shopA,
+            items = listOf(SaleItem("o1", SaleItem.CATEGORY_MOBILE, "Old Phone", 1, 10_000, SaleItem.PAYMENT_READY_CASH))
+        ))
+        repository.add(SalesEntry(
+            id = "today-a", date = "2026-12-03", shop = shopA,
+            items = listOf(SaleItem("t1", SaleItem.CATEGORY_MOBILE, "Today Phone A", 1, 20_000, SaleItem.PAYMENT_READY_CASH))
+        ))
+        repository.add(SalesEntry(
+            id = "today-b", date = "2026-12-03", shop = shopB,
+            items = listOf(SaleItem("t2", SaleItem.CATEGORY_MOBILE, "Today Phone B", 1, 30_000, SaleItem.PAYMENT_FINANCE, "Bajaj"))
+        ))
+        advanceUntilIdle()
+
+        // When All Shops selected and no date filter -> includes all shops for current date only
+        val allShopsEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.shareWhatsAppReport(today)
+        advanceUntilIdle()
+        val allShopsReport = (allShopsEvent.await() as UiEvent.ShareWhatsApp).reportText
+
+        assertTrue(allShopsReport.contains("*Shop:* All Shops"))
+        assertTrue(allShopsReport.contains("*Date:* 03-12-2026"))
+        assertTrue(allShopsReport.contains("📍 *$shopA* · _03-12-2026_"))
+        assertTrue(allShopsReport.contains("📍 *$shopB* · _03-12-2026_"))
+        assertTrue(allShopsReport.contains("Today Phone A"))
+        assertTrue(allShopsReport.contains("Today Phone B"))
+        assertFalse(allShopsReport.contains("Old Phone"))
+
+        // When specific shop selected and no date filter -> only that shop and current date
+        viewModel.setShopFilter(shopA)
+        advanceUntilIdle()
+        val singleShopEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.shareWhatsAppReport(today)
+        advanceUntilIdle()
+        val singleShopReport = (singleShopEvent.await() as UiEvent.ShareWhatsApp).reportText
+
+        assertTrue(singleShopReport.contains("*Shop:* $shopA"))
+        assertTrue(singleShopReport.contains("*Date:* 03-12-2026"))
+        assertTrue(singleShopReport.contains("Today Phone A"))
+        assertFalse(singleShopReport.contains("Today Phone B"))
+        assertFalse(singleShopReport.contains("Old Phone"))
+
+        // When date range filter IS selected -> includes matching date range data for selected shop or all shops
+        viewModel.setShopFilter("ALL")
+        viewModel.setDateRangeFilter("2026-12-01", "2026-12-03")
+        advanceUntilIdle()
+        val rangeEvent = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.shareWhatsAppReport(today)
+        advanceUntilIdle()
+        val rangeReport = (rangeEvent.await() as UiEvent.ShareWhatsApp).reportText
+
+        assertTrue(rangeReport.contains("*Shop:* All Shops"))
+        assertTrue(rangeReport.contains("*Date Range:* 01-12-2026 - 03-12-2026"))
+        assertTrue(rangeReport.contains("Old Phone"))
+        assertTrue(rangeReport.contains("Today Phone A"))
+        assertTrue(rangeReport.contains("Today Phone B"))
     }
 }

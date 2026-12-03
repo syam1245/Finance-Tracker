@@ -117,9 +117,9 @@ class ViewDataFragment : Fragment() {
     }
 
     private fun setupFilters() {
-        binding.actvFilterShop.setOnItemClickListener { _, _, position, _ ->
-            val filterOptions = listOf(getString(R.string.filter_all_stores)) + currentFilterShops
-            val selected = if (position == 0) "ALL" else filterOptions.getOrElse(position) { "ALL" }
+        binding.actvFilterShop.setOnItemClickListener { parent, _, position, _ ->
+            val picked = parent.getItemAtPosition(position) as? String ?: return@setOnItemClickListener
+            val selected = if (picked == getString(R.string.filter_all_stores)) "ALL" else picked
             viewModel.setShopFilter(selected)
         }
 
@@ -139,14 +139,18 @@ class ViewDataFragment : Fragment() {
     }
 
     private fun updateShopFilterDropdown(shops: List<String>, currentSelected: String) {
-        if (shops == currentFilterShops) return
-        currentFilterShops = shops.toList()
-        val filterOptions = listOf(getString(R.string.filter_all_stores)) + shops
-        val dropdownAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, filterOptions)
-        binding.actvFilterShop.setAdapter(dropdownAdapter)
+        val allLabel = getString(R.string.filter_all_stores)
+        if (shops != currentFilterShops) {
+            currentFilterShops = shops.toList()
+            val filterOptions = listOf(allLabel) + shops
+            val dropdownAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, filterOptions)
+            binding.actvFilterShop.setAdapter(dropdownAdapter)
+        }
 
-        val displayText = if (currentSelected == "ALL") filterOptions[0] else currentSelected
-        binding.actvFilterShop.setText(displayText, false)
+        val displayText = if (currentSelected == "ALL" || currentSelected.isBlank()) allLabel else currentSelected
+        if (binding.actvFilterShop.text.toString() != displayText) {
+            binding.actvFilterShop.setText(displayText, false)
+        }
     }
 
     private fun updateFinanceHeaders(options: List<String>) {
