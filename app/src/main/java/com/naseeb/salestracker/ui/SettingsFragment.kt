@@ -373,12 +373,13 @@ class SettingsFragment : Fragment() {
                     append("${DateFormats.formatForDisplay(entry.date)} • ${entry.shop}")
                     if (entry.items.size == 1) {
                         val item = entry.items.first()
-                        append(" • ${item.modelName} (${item.quantity})")
+                        val itemLabel = item.modelName.ifBlank { item.category }
+                        append(" • $itemLabel (${item.quantity})")
                     } else {
                         append(" • ${entry.totalCount} units")
                     }
                     append(" / ")
-                    append(if (entry.items.isEmpty()) "—" else "₹${IndianCurrencyFormatter.format(entry.totalSalesValue)}")
+                    append(if (!entry.hasKnownSalesValue) "—" else "₹${IndianCurrencyFormatter.format(entry.totalSalesValue)}")
                 }
                 setTextColor(ContextCompat.getColor(requireContext(), R.color.text_main))
                 textSize = 13.5f

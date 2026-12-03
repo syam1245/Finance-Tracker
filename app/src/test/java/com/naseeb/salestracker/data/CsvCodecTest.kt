@@ -18,8 +18,8 @@ class CsvCodecTest {
             bajaj = 1, idfc = 0, hdb = 2, tvs = 0, poonwala = 0, others = 4
         )
         val encoded = CsvCodec.encode(listOf(entry))
-        val expected = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,IDFC,HDB,TVS,POONWALA,OTHERS,TOTAL FINANCE,READY CASH,TOTAL SALES VALUE,ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER\n" +
-                "\"06-10-2026\",\"D WEB\",\"2\",\"3\",\"5\",\"1\",\"0\",\"2\",\"0\",\"0\",\"4\",\"7\",\"0\",\"0\",\"\",\"\",\"\",\"\",\"\",\"\"\n"
+        val expected = "DATE,SHOP NAME,CD,CD COST,MOBILE,MOBILE COST,TOTAL COUNT,TOTAL AMOUNT,BAJAJ,IDFC,HDB,TVS,POONWALA,OTHERS,TOTAL FINANCE,READY CASH\n" +
+                "\"06-10-2026\",\"D WEB\",\"2\",\"0\",\"3\",\"0\",\"5\",\"0\",\"1\",\"0\",\"2\",\"0\",\"0\",\"4\",\"7\",\"0\"\n"
         assertEquals(expected, encoded)
     }
 
@@ -36,26 +36,33 @@ class CsvCodecTest {
     }
 
     @Test
-    fun `itemized CSV round trip groups rows into one daily entry`() {
+    fun `summary CSV round trip exports one row per shop and date and preserves costs and payments`() {
         val entry = SalesEntry(
             date = "2026-10-06",
             shop = "ADMIN INFO SOLUTIONS",
             items = listOf(
-                SaleItem("1", SaleItem.CATEGORY_MOBILE, "Samsung phone", 1, 30_000, SaleItem.PAYMENT_READY_CASH),
-                SaleItem("2", SaleItem.CATEGORY_MOBILE, "Vivo phone", 2, 25_000, SaleItem.PAYMENT_FINANCE, "Bajaj")
+                SaleItem("1", SaleItem.CATEGORY_CD, "LG TV", 1, 20_000, SaleItem.PAYMENT_READY_CASH),
+                SaleItem("2", SaleItem.CATEGORY_MOBILE, "Samsung phone", 1, 30_000, SaleItem.PAYMENT_READY_CASH),
+                SaleItem("3", SaleItem.CATEGORY_MOBILE, "Vivo phone", 2, 25_000, SaleItem.PAYMENT_FINANCE, "Bajaj")
             )
         )
 
         val csv = CsvCodec.encode(listOf(entry))
-        assertTrue(csv.contains("ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER"))
+        assertEquals(2, csv.trim().lines().size) // header + 1 summary row
+        assertTrue(csv.contains("DATE,SHOP NAME,CD,CD COST,MOBILE,MOBILE COST,TOTAL COUNT,TOTAL AMOUNT"))
+        assertFalse(csv.contains("MODEL NAME"))
         val result = CsvCodec.decode(csv)
         assertTrue(result is CsvCodec.CsvDecodeResult.Success)
         val restored = (result as CsvCodec.CsvDecodeResult.Success).entries.single()
-        assertEquals(2, restored.items.size)
-        assertEquals(3, restored.totalCount)
-        assertEquals(1, restored.readyCashCount)
+        assertEquals(1, restored.getCategoryCount(SaleItem.CATEGORY_CD))
+        assertEquals(20_000L, restored.getCategoryCost(SaleItem.CATEGORY_CD))
+        assertEquals(3, restored.getCategoryCount(SaleItem.CATEGORY_MOBILE))
+        assertEquals(80_000L, restored.getCategoryCost(SaleItem.CATEGORY_MOBILE))
+        assertEquals(4, restored.totalCount)
+        assertEquals(2, restored.readyCashCount)
         assertEquals(2, restored.getFinanceValue("Bajaj"))
-        assertEquals(80_000L, restored.totalSalesValue)
+        assertEquals(100_000L, restored.totalSalesValue)
+        assertTrue(restored.hasKnownSalesValue)
     }
 
     @Test
@@ -223,7 +230,7 @@ class CsvCodecTest {
         )
         val encoded = CsvCodec.encode(listOf(entry), listOf("=HYPERLINK"))
 
-        assertTrue(encoded.startsWith("DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,'=HYPERLINK"))
+        assertTrue(encoded.startsWith("DATE,SHOP NAME,CD,CD COST,MOBILE,MOBILE COST,TOTAL COUNT,TOTAL AMOUNT,'=HYPERLINK"))
         val decoded = CsvCodec.decode(encoded, fallbackFinances = listOf("=HYPERLINK"))
         assertTrue(decoded is CsvCodec.CsvDecodeResult.Success)
         assertEquals(3, (decoded as CsvCodec.CsvDecodeResult.Success).entries.single().getFinanceValue("=HYPERLINK"))
@@ -264,27 +271,32 @@ class CsvCodecTest {
     }
 
     @Test
-    fun `when itemized CSV rows have incomplete columns or invalid item details, skips with reasons`() {
+    fun `when itemized CSV rows have blank model name, decodes cleanly while invalid item rows still skip`() {
         // Given
+        val blankModelCsv = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE,ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"2\",\"2\",\"1\",\"1\",\"Mobile\",\"\",\"2\",\"15000\",\"Finance\",\"Bajaj\"\n"
         val incompleteHeader = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE,ITEM CATEGORY\n" +
             "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\"\n"
         val badItemDetails = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE,ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER\n" +
             "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Tablet\",\"iPad\",\"1\",\"50000\",\"Ready Cash\",\"\"\n" +
-            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"\",\"1\",\"50000\",\"Ready Cash\",\"\"\n" +
             "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"0\",\"50000\",\"Ready Cash\",\"\"\n" +
             "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"1\",\"1000000000\",\"Ready Cash\",\"\"\n" +
             "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"1\",\"50000\",\"Ready Cash\",\"Bajaj\"\n" +
             "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"1\",\"50000\",\"Finance\",\"\"\n"
 
         // When
+        val blankModelRes = CsvCodec.decode(blankModelCsv) as CsvCodec.CsvDecodeResult.Success
         val incompleteRes = CsvCodec.decode(incompleteHeader) as CsvCodec.CsvDecodeResult.Success
         val invalidItemRes = CsvCodec.decode(badItemDetails) as CsvCodec.CsvDecodeResult.Success
 
         // Then
+        assertEquals(1, blankModelRes.entries.size)
+        assertEquals("", blankModelRes.entries.single().items.single().modelName)
+        assertTrue(blankModelRes.skippedRows.isEmpty())
         assertTrue(incompleteRes.entries.isEmpty())
         assertEquals("incomplete item columns", incompleteRes.skippedRows.single().reason)
         assertTrue(invalidItemRes.entries.isEmpty())
-        assertEquals(6, invalidItemRes.skippedRows.size)
+        assertEquals(5, invalidItemRes.skippedRows.size)
         assertTrue(invalidItemRes.skippedRows.all { it.reason == "invalid item details" })
     }
 }

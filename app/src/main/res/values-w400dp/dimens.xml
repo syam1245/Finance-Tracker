@@ -4,6 +4,7 @@
     <dimen name="screen_padding_horizontal">16dp</dimen>
     <dimen name="screen_padding_vertical">14dp</dimen>
     <dimen name="card_padding">18dp</dimen>
+    <dimen name="row_box_spacing">8dp</dimen>
     <dimen name="card_spacing">14dp</dimen>
     <dimen name="header_padding_horizontal">14dp</dimen>
     <dimen name="tab_item_padding_horizontal">8dp</dimen>

@@ -3,18 +3,20 @@ package com.naseeb.salestracker.data
 import com.naseeb.salestracker.data.csv.WhatsAppReportFormatter
 import com.naseeb.salestracker.data.model.SaleItem
 import com.naseeb.salestracker.data.model.SalesEntry
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsAppReportFormatterTest {
     @Test
-    fun `itemized report formats quantities prices and finance cleanly`() {
+    fun `summary report formats CD and Mobile counts costs total amount and payments cleanly`() {
         val entry = SalesEntry(
             date = "2026-12-02",
             shop = "ADMIN INFO SOLUTIONS",
             items = listOf(
-                SaleItem("1", SaleItem.CATEGORY_MOBILE, "Samsung phone", 1, 30_000, SaleItem.PAYMENT_READY_CASH),
-                SaleItem("2", SaleItem.CATEGORY_MOBILE, "Vivo phone", 2, 125_000, SaleItem.PAYMENT_FINANCE, "Bajaj")
+                SaleItem("1", SaleItem.CATEGORY_CD, "LG TV", 1, 20_000, SaleItem.PAYMENT_READY_CASH),
+                SaleItem("2", SaleItem.CATEGORY_MOBILE, "Samsung phone", 1, 30_000, SaleItem.PAYMENT_READY_CASH),
+                SaleItem("3", SaleItem.CATEGORY_MOBILE, "Vivo phone", 2, 125_000, SaleItem.PAYMENT_FINANCE, "Bajaj")
             )
         )
 
@@ -24,27 +26,28 @@ class WhatsAppReportFormatterTest {
         assertTrue(report.contains("*Shop:* ADMIN INFO SOLUTIONS"))
         assertTrue(report.contains("*Date:* 02-12-2026"))
         assertTrue(report.contains("📍 *ADMIN INFO SOLUTIONS* · _02-12-2026_"))
-        assertTrue(report.contains("1. *Samsung phone* (Mobile × 1)"))
-        assertTrue(report.contains("₹30,000 · Ready Cash"))
-        assertTrue(report.contains("2. *Vivo phone* (Mobile × 2)"))
-        assertTrue(report.contains("₹2,50,000 (₹1,25,000 ea) · Bajaj"))
-        assertTrue(report.contains("*Subtotal:* 3 units (Mobile: 3) · *₹2,80,000*"))
-        assertTrue(report.contains("*Payments:* Ready Cash: 1 · Bajaj: 2"))
+        assertTrue(report.contains("• *CD:* 1 unit · ₹20,000"))
+        assertTrue(report.contains("• *Mobile:* 3 units · ₹2,80,000"))
+        assertTrue(report.contains("▸ *Total:* 4 units · *₹3,00,000*"))
+        assertTrue(report.contains("▸ *Payments:* Ready Cash: 2 · Bajaj: 2"))
+        assertFalse(report.contains("Samsung phone"))
+        assertFalse(report.contains("Vivo phone"))
     }
 
     @Test
-    fun `legacy record clearly identifies missing item details and value`() {
+    fun `legacy count-only record shows dashes for missing costs`() {
         val entry = SalesEntry(date = "2026-12-02", shop = "D WEB", cd = 2, mobile = 1, financeValues = mapOf("TVS" to 1))
 
         val report = WhatsAppReportFormatter.format(listOf(entry), "ALL", "", listOf("TVS"))
 
-        assertTrue(report.contains("_Legacy count-only record (item details not recorded)_"))
-        assertTrue(report.contains("*Subtotal:* 3 units (CD: 2, Mobile: 1) · —"))
-        assertTrue(report.contains("*Payments:* TVS: 1"))
+        assertTrue(report.contains("• *CD:* 2 units · —"))
+        assertTrue(report.contains("• *Mobile:* 1 unit · —"))
+        assertTrue(report.contains("▸ *Total:* 3 units · —"))
+        assertTrue(report.contains("▸ *Payments:* TVS: 1"))
     }
 
     @Test
-    fun `multiple entries include grand totals with provider breakdown and label partial value`() {
+    fun `multiple entries include grand totals with CD and Mobile cost breakdown`() {
         val itemized = SalesEntry(
             date = "2026-12-02", shop = "D WEB",
             items = listOf(SaleItem("1", SaleItem.CATEGORY_CD, "TV", 1, 142_000, SaleItem.PAYMENT_FINANCE, "TVS"))
@@ -54,9 +57,10 @@ class WhatsAppReportFormatterTest {
         val report = WhatsAppReportFormatter.format(listOf(itemized, legacy), "ALL", "", listOf("TVS"))
 
         assertTrue(report.contains("*GRAND TOTAL*"))
-        assertTrue(report.contains("*Units:* 4 units (CD: 3, Mobile: 1)"))
-        assertTrue(report.contains("*Sales Value:* *₹1,42,000* _(itemized records)_"))
-        assertTrue(report.contains("*Payments:* Ready Cash: 0 · Finance: 1 (TVS: 1)"))
+        assertTrue(report.contains("• *CD:* 3 units · ₹1,42,000"))
+        assertTrue(report.contains("• *Mobile:* 1 unit · ₹0"))
+        assertTrue(report.contains("• *Total:* 4 units · *₹1,42,000* _(records with cost)_"))
+        assertTrue(report.contains("• *Payments:* Ready Cash: 0 · Finance: 1 (TVS: 1)"))
     }
 
     @Test
@@ -89,13 +93,13 @@ class WhatsAppReportFormatterTest {
         assertTrue(report.contains("*Date Range:* 01-12-2026 - 05-12-2026 Extra"))
         assertTrue(report.contains("📍 *AEON DIGITAL* · _01-12-2026_"))
         assertTrue(report.contains("📍 *D WEB Injected* · _05-12-2026_"))
-        assertTrue(report.contains("1. *Pixel 9* (Mobile × 1)"))
-        assertTrue(report.contains("₹60,000 · Bajaj"))
+        assertTrue(report.contains("• *Mobile:* 1 unit · ₹60,000"))
+        assertTrue(report.contains("▸ *Payments:* Bajaj: 1"))
         assertTrue(report.indexOf("_01-12-2026_") < report.indexOf("_05-12-2026_"))
     }
 
     @Test
-    fun `when multiple legacy entries have no itemized sales, grand total shows dash for sales value`() {
+    fun `when multiple legacy entries have no known sales value, grand total shows dash for costs`() {
         // Given
         val e1 = SalesEntry(id = "1", date = "2026-12-01", shop = "D WEB", cd = 1)
         val e2 = SalesEntry(id = "2", date = "2026-12-02", shop = "AEON DIGITAL", mobile = 2)
@@ -106,7 +110,8 @@ class WhatsAppReportFormatterTest {
         // Then
         assertTrue(report.contains("*Shop:* All Shops"))
         assertTrue(report.contains("*Date:* All dates"))
-        assertTrue(report.contains("*Units:* 3 units (CD: 1, Mobile: 2)"))
-        assertTrue(report.contains("*Sales Value:* —"))
+        assertTrue(report.contains("• *CD:* 1 unit · —"))
+        assertTrue(report.contains("• *Mobile:* 2 units · —"))
+        assertTrue(report.contains("• *Total:* 3 units · —"))
     }
 }

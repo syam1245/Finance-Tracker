@@ -132,7 +132,10 @@ class FileSettingsRepository @Inject constructor(
             "DATE",
             "SHOP NAME",
             "CD",
+            "CD COST",
             "MOBILE",
+            "MOBILE COST",
+            "TOTAL AMOUNT",
             "READY CASH", "TOTAL SALES VALUE", "ITEM CATEGORY", "MODEL NAME", "QUANTITY",
             "UNIT SALE VALUE", "PAYMENT METHOD", "FINANCE PROVIDER"
         )

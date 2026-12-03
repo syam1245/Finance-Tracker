@@ -54,33 +54,98 @@ sealed interface UiEvent {
 }
 
 @Serializable
+data class SaleRowDraft(
+    val editingItemId: String? = null,
+    val quantity: String = DEFAULT_QUANTITY,
+    val cost: String = "",
+    val financeProvider: String = "",
+    val modelName: String = ""
+) {
+    val hasAnyInput: Boolean
+        get() = cost.isNotBlank() ||
+            financeProvider.isNotBlank() ||
+            modelName.isNotBlank() ||
+            (quantity.isNotBlank() && quantity != DEFAULT_QUANTITY)
+
+    companion object {
+        const val DEFAULT_QUANTITY = "1"
+    }
+
+    fun toSaleItemOrNull(category: String): SaleItem? {
+        if (!hasAnyInput && editingItemId == null) return null
+        val qty = quantity.trim().toIntOrNull() ?: return null
+        val trimmedCost = cost.trim()
+        val unitValue = if (trimmedCost.isEmpty()) 0L else (trimmedCost.toLongOrNull() ?: return null)
+        if (qty <= 0 || qty > 999_999 || unitValue < 0L || unitValue > 999_999_999L) return null
+        val provider = financeProvider.trim().ifBlank { null }
+        return SaleItem(
+            id = editingItemId ?: UUID.randomUUID().toString(),
+            category = category,
+            modelName = modelName.trim(),
+            quantity = qty,
+            unitSaleValue = unitValue,
+            paymentMethod = if (provider != null) SaleItem.PAYMENT_FINANCE else SaleItem.PAYMENT_READY_CASH,
+            financeProvider = provider
+        )
+    }
+}
+
+@Serializable
 data class FormState(
     val id: String? = null,
     val date: String = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE),
     val shop: String = "",
     val cd: String = "",
     val mobile: String = "",
+    val cdCost: Long = 0L,
+    val mobileCost: Long = 0L,
+    val readyCash: Int = 0,
     val financeMap: Map<String, String> = emptyMap(),
     val items: List<SaleItem> = emptyList(),
-    val focusedItemId: String? = null
+    val focusedItemId: String? = null,
+    val mobileDraft: SaleRowDraft = SaleRowDraft(),
+    val cdDraft: SaleRowDraft = SaleRowDraft()
 ) {
+    val effectiveItems: List<SaleItem>
+        get() {
+            val mobileItem = mobileDraft.toSaleItemOrNull(SaleItem.CATEGORY_MOBILE)
+            val cdItem = cdDraft.toSaleItemOrNull(SaleItem.CATEGORY_CD)
+            val replacements = buildMap {
+                if (mobileDraft.editingItemId != null && mobileItem != null) put(mobileDraft.editingItemId, mobileItem)
+                if (cdDraft.editingItemId != null && cdItem != null) put(cdDraft.editingItemId, cdItem)
+            }
+            val editingIds = setOfNotNull(mobileDraft.editingItemId, cdDraft.editingItemId)
+            val updatedBase = items.mapNotNull { item ->
+                when {
+                    item.id in replacements -> replacements[item.id]
+                    item.id in editingIds -> null
+                    else -> item
+                }
+            }
+            val newDrafts = buildList {
+                if (mobileDraft.editingItemId == null && mobileItem != null) add(mobileItem)
+                if (cdDraft.editingItemId == null && cdItem != null) add(cdItem)
+            }
+            return updatedBase + newDrafts
+        }
+
     val totalCount: Int
-        get() = if (items.isNotEmpty()) items.sumOf { it.quantity }
+        get() = if (effectiveItems.isNotEmpty()) effectiveItems.sumOf { it.quantity }
         else (cd.toIntOrNull() ?: 0) + (mobile.toIntOrNull() ?: 0)
 
     val totalFinance: Int
-        get() = if (items.isNotEmpty()) items
+        get() = if (effectiveItems.isNotEmpty()) effectiveItems
             .filter { it.paymentMethod == SaleItem.PAYMENT_FINANCE }
             .sumOf { it.quantity }
         else financeMap.values.sumOf { it.toIntOrNull() ?: 0 }
 
     val totalSalesValue: Long
-        get() = items.sumOf { it.lineTotal }
+        get() = effectiveItems.sumOf { it.lineTotal }
 
     val readyCashCount: Int
-        get() = items.filter { it.paymentMethod == SaleItem.PAYMENT_READY_CASH }.sumOf { it.quantity }
+        get() = effectiveItems.filter { it.paymentMethod == SaleItem.PAYMENT_READY_CASH }.sumOf { it.quantity }
 
-    fun financeCount(provider: String): Int = items
+    fun financeCount(provider: String): Int = effectiveItems
         .filter { it.paymentMethod == SaleItem.PAYMENT_FINANCE && it.financeProvider.equals(provider, ignoreCase = true) }
         .sumOf { it.quantity }
 
@@ -279,7 +344,7 @@ class SalesViewModel @Inject constructor(
         return if (form.isEditing) {
             editBaselineForm == null || form != editBaselineForm
         } else {
-            form.items.isNotEmpty()
+            form.items.isNotEmpty() || form.mobileDraft.hasAnyInput || form.cdDraft.hasAnyInput
         }
     }
 
@@ -320,12 +385,119 @@ class SalesViewModel @Inject constructor(
 
     fun updateSaleItem(item: SaleItem) {
         updateFormState { current ->
-            current.copy(items = current.items.map { existing -> if (existing.id == item.id) item else existing })
+            current.copy(
+                items = current.items.map { existing -> if (existing.id == item.id) item else existing },
+                mobileDraft = if (current.mobileDraft.editingItemId == item.id) SaleRowDraft() else current.mobileDraft,
+                cdDraft = if (current.cdDraft.editingItemId == item.id) SaleRowDraft() else current.cdDraft
+            )
         }
     }
 
     fun removeSaleItem(itemId: String) {
-        updateFormState { current -> current.copy(items = current.items.filterNot { it.id == itemId }) }
+        updateFormState { current ->
+            current.copy(
+                items = current.items.filterNot { it.id == itemId },
+                mobileDraft = if (current.mobileDraft.editingItemId == itemId) SaleRowDraft() else current.mobileDraft,
+                cdDraft = if (current.cdDraft.editingItemId == itemId) SaleRowDraft() else current.cdDraft
+            )
+        }
+    }
+
+    fun updateRowDraft(
+        category: String,
+        quantity: String? = null,
+        cost: String? = null,
+        financeProvider: String? = null,
+        modelName: String? = null
+    ) {
+        updateFormState { current ->
+            fun transformDraft(draft: SaleRowDraft) = draft.copy(
+                quantity = quantity ?: draft.quantity,
+                cost = cost ?: draft.cost,
+                financeProvider = financeProvider ?: draft.financeProvider,
+                modelName = modelName ?: draft.modelName
+            )
+            when (category) {
+                SaleItem.CATEGORY_MOBILE -> current.copy(mobileDraft = transformDraft(current.mobileDraft))
+                SaleItem.CATEGORY_CD -> current.copy(cdDraft = transformDraft(current.cdDraft))
+                else -> current
+            }
+        }
+    }
+
+    fun clearRowDraft(category: String) {
+        updateFormState { current ->
+            when (category) {
+                SaleItem.CATEGORY_MOBILE -> current.copy(mobileDraft = SaleRowDraft())
+                SaleItem.CATEGORY_CD -> current.copy(cdDraft = SaleRowDraft())
+                else -> current
+            }
+        }
+    }
+
+    fun commitRowDraft(category: String): Boolean {
+        val current = _formState.value
+        val draft = when (category) {
+            SaleItem.CATEGORY_MOBILE -> current.mobileDraft
+            SaleItem.CATEGORY_CD -> current.cdDraft
+            else -> return false
+        }
+        val item = draft.toSaleItemOrNull(category) ?: return false
+        updateFormState { state ->
+            val updatedItems = if (draft.editingItemId != null) {
+                state.items.map { existing -> if (existing.id == draft.editingItemId) item else existing }
+            } else {
+                state.items + item
+            }
+            when (category) {
+                SaleItem.CATEGORY_MOBILE -> state.copy(items = updatedItems, mobileDraft = SaleRowDraft())
+                SaleItem.CATEGORY_CD -> state.copy(items = updatedItems, cdDraft = SaleRowDraft())
+                else -> state
+            }
+        }
+        return true
+    }
+
+    fun startEditingRowItem(item: SaleItem) {
+        updateFormState { current ->
+            val previousDraft = when (item.category) {
+                SaleItem.CATEGORY_MOBILE -> current.mobileDraft
+                SaleItem.CATEGORY_CD -> current.cdDraft
+                else -> null
+            }
+            val committedItems = if (previousDraft != null && previousDraft.editingItemId != item.id) {
+                val validPrev = previousDraft.toSaleItemOrNull(item.category)
+                if (validPrev != null) {
+                    if (previousDraft.editingItemId != null) {
+                        current.items.map { if (it.id == previousDraft.editingItemId) validPrev else it }
+                    } else {
+                        current.items + validPrev
+                    }
+                } else {
+                    current.items
+                }
+            } else {
+                current.items
+            }
+            val targetDraft = SaleRowDraft(
+                editingItemId = item.id,
+                quantity = item.quantity.toString(),
+                cost = if (item.unitSaleValue == 0L) "" else item.unitSaleValue.toString(),
+                financeProvider = item.financeProvider.orEmpty(),
+                modelName = item.modelName
+            )
+            when (item.category) {
+                SaleItem.CATEGORY_MOBILE -> current.copy(items = committedItems, mobileDraft = targetDraft)
+                SaleItem.CATEGORY_CD -> current.copy(items = committedItems, cdDraft = targetDraft)
+                else -> current
+            }
+        }
+    }
+
+    fun notifyWarning(message: String) {
+        viewModelScope.launch {
+            _events.emit(UiEvent.ShowToast(message, ToastType.WARNING))
+        }
     }
 
     fun updateBajaj(value: String) = updateFinance("Bajaj", value)
@@ -364,6 +536,17 @@ class SalesViewModel @Inject constructor(
                 return@launch
             }
 
+            if (form.mobileDraft.hasAnyInput && form.mobileDraft.toSaleItemOrNull(SaleItem.CATEGORY_MOBILE) == null) {
+                _events.emit(UiEvent.ShowToast("Complete or clear the Mobile row details.", ToastType.WARNING))
+                return@launch
+            }
+            if (form.cdDraft.hasAnyInput && form.cdDraft.toSaleItemOrNull(SaleItem.CATEGORY_CD) == null) {
+                _events.emit(UiEvent.ShowToast("Complete or clear the CD row details.", ToastType.WARNING))
+                return@launch
+            }
+
+            val resolvedItems = form.effectiveItems
+
             val currentFinances = _uiState.value.financeOptions
             val financeIntMap = mutableMapOf<String, Int>()
             for (opt in currentFinances) {
@@ -375,10 +558,13 @@ class SalesViewModel @Inject constructor(
                 id = form.id ?: UUID.randomUUID().toString(),
                 date = form.date.trim(),
                 shop = form.shop.trim(),
-                cd = if (form.items.isEmpty()) getCleanInt(form.cd) else 0,
-                mobile = if (form.items.isEmpty()) getCleanInt(form.mobile) else 0,
-                financeValues = if (form.items.isEmpty()) financeIntMap else emptyMap(),
-                items = form.items
+                cd = if (resolvedItems.isEmpty()) getCleanInt(form.cd) else 0,
+                mobile = if (resolvedItems.isEmpty()) getCleanInt(form.mobile) else 0,
+                cdCost = if (resolvedItems.isEmpty()) form.cdCost else 0L,
+                mobileCost = if (resolvedItems.isEmpty()) form.mobileCost else 0L,
+                readyCash = if (resolvedItems.isEmpty()) form.readyCash else 0,
+                financeValues = if (resolvedItems.isEmpty()) financeIntMap else emptyMap(),
+                items = resolvedItems
             )
 
             val allowedShops = (_uiState.value.shopList + repository.entries.value.map { it.shop })
@@ -415,11 +601,11 @@ class SalesViewModel @Inject constructor(
                 val existing = repository.entries.value.firstOrNull {
                     it.date == entry.date && it.shop.equals(entry.shop, ignoreCase = true)
                 }
-                if (existing != null && existing.items.isNotEmpty() && form.items.isNotEmpty()) {
-                    val mergedEntry = existing.copy(items = existing.items + form.items)
+                if (existing != null && existing.items.isNotEmpty() && resolvedItems.isNotEmpty()) {
+                    val mergedEntry = existing.copy(items = existing.items + resolvedItems)
                     when (withContext(cpuDispatcher) { repository.update(mergedEntry) }) {
                         is SaveResult.Saved -> {
-                            val addedCount = form.items.size
+                            val addedCount = resolvedItems.size
                             val totalItems = mergedEntry.items.size
                             resetFormFieldsInternal()
                             _events.emit(
@@ -472,13 +658,32 @@ class SalesViewModel @Inject constructor(
     }
 
     fun editEntryItem(entry: SalesEntry, item: SaleItem) {
-        editEntryInternal(entry, focusedItemId = item.id, toastMessage = "Editing ${item.modelName}.")
+        val itemLabel = item.modelName.ifBlank { item.category }
+        editEntryInternal(entry, focusedItemId = item.id, toastMessage = "Editing $itemLabel.")
     }
 
     private fun editEntryInternal(entry: SalesEntry, focusedItemId: String?, toastMessage: String) {
         val resolvedFinances = entry.getResolvedFinances()
         val formFinances = resolvedFinances.mapValues {
             if (it.value != 0) it.value.toString() else ""
+        }
+        val focusedItem = focusedItemId?.let { targetId -> entry.items.firstOrNull { it.id == targetId } }
+        fun SaleItem.toDraft() = SaleRowDraft(
+            editingItemId = id,
+            quantity = quantity.toString(),
+            cost = if (unitSaleValue == 0L) "" else unitSaleValue.toString(),
+            financeProvider = financeProvider.orEmpty(),
+            modelName = modelName
+        )
+        val autoMobileDraft = if (focusedItemId == null) {
+            entry.items.filter { it.category == SaleItem.CATEGORY_MOBILE }.singleOrNull()?.toDraft()
+        } else {
+            focusedItem?.takeIf { it.category == SaleItem.CATEGORY_MOBILE }?.toDraft()
+        }
+        val autoCdDraft = if (focusedItemId == null) {
+            entry.items.filter { it.category == SaleItem.CATEGORY_CD }.singleOrNull()?.toDraft()
+        } else {
+            focusedItem?.takeIf { it.category == SaleItem.CATEGORY_CD }?.toDraft()
         }
 
         val loadedForm = FormState(
@@ -487,9 +692,14 @@ class SalesViewModel @Inject constructor(
             shop = entry.shop,
             cd = if (entry.cd != 0) entry.cd.toString() else "",
             mobile = if (entry.mobile != 0) entry.mobile.toString() else "",
+            cdCost = entry.cdCost,
+            mobileCost = entry.mobileCost,
+            readyCash = entry.readyCash,
             financeMap = formFinances,
             items = entry.items,
-            focusedItemId = focusedItemId
+            focusedItemId = focusedItemId,
+            mobileDraft = autoMobileDraft ?: SaleRowDraft(),
+            cdDraft = autoCdDraft ?: SaleRowDraft()
         )
         setEditBaseline(loadedForm)
         setFormState(loadedForm)
@@ -504,14 +714,16 @@ class SalesViewModel @Inject constructor(
     }
 
     private fun cancelEditInternal() {
-        resetFormFieldsInternal()
+        resetFormFieldsInternal(preserveShop = true)
     }
 
-    private fun resetFormFieldsInternal() {
+    private fun resetFormFieldsInternal(preserveShop: Boolean = true) {
+        val retainedShop = if (preserveShop) _formState.value.shop else ""
         setEditBaseline(null)
         setFormState(
             FormState(
-                date = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+                date = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE),
+                shop = retainedShop
             )
         )
     }
@@ -698,7 +910,7 @@ class SalesViewModel @Inject constructor(
         viewModelScope.launch {
             when (withContext(cpuDispatcher) { repository.wipe() }) {
                 is WipeResult.Wiped -> {
-                    cancelEditInternal()
+                    resetFormFieldsInternal(preserveShop = false)
                     _events.emit(UiEvent.ShowToast("All records have been completely wiped.", ToastType.DANGER))
                 }
                 is WipeResult.IoFailure -> {

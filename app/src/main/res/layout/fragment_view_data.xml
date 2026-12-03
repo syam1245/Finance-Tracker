@@ -200,52 +200,6 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="64dp"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:text="@string/col_type"
-                            android:textColor="@color/text_label"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="120dp"
-                            android:layout_height="wrap_content"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:text="@string/col_model"
-                            android:textColor="@color/text_label"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="46dp"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:text="@string/col_qty"
-                            android:textColor="@color/text_label"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="82dp"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:text="@string/col_unit_cost"
-                            android:textColor="@color/text_label"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="96dp"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:text="@string/col_payment"
-                            android:textColor="@color/text_label"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
                             android:layout_width="48dp"
                             android:layout_height="wrap_content"
                             android:gravity="center"
@@ -255,10 +209,46 @@
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="52dp"
+                            android:layout_width="92dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_cd_cost"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="54dp"
                             android:layout_height="wrap_content"
                             android:gravity="center"
                             android:text="@string/col_mobile"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="96dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_mobile_cost"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="76dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_total_units"
+                            android:textColor="@color/text_label"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="108dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/col_total_amount"
                             android:textColor="@color/text_label"
                             android:textSize="11sp"
                             android:textStyle="bold" />

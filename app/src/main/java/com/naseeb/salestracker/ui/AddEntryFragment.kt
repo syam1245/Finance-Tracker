@@ -4,8 +4,8 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.Bundle
 import android.text.Editable
-import android.text.InputType
 import android.text.InputFilter
+import android.text.InputType
 import android.text.TextWatcher
 import android.text.method.DigitsKeyListener
 import android.view.ContextThemeWrapper
@@ -25,14 +25,16 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.naseeb.salestracker.R
-import com.naseeb.salestracker.databinding.FragmentAddEntryBinding
 import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SaleItem
+import com.naseeb.salestracker.data.model.SalesEntry
+import com.naseeb.salestracker.databinding.FragmentAddEntryBinding
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -41,7 +43,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.UUID
 
 @AndroidEntryPoint
 class AddEntryFragment : Fragment() {
@@ -57,13 +58,25 @@ class AddEntryFragment : Fragment() {
     private var currentRenderedShops: List<String> = emptyList()
     private var currentRenderedSaleItems: List<SaleItem>? = null
     private var currentRenderedProviderOptions: List<String> = emptyList()
-    private var currentModelSuggestionCategory: String? = null
-    private var currentModelSuggestionEntries: List<com.naseeb.salestracker.data.model.SalesEntry>? = null
+    private var currentModelSuggestionEntries: List<SalesEntry>? = null
     private val financeEditTextMap = mutableMapOf<String, TextInputEditText>()
-    private var editingSaleItemId: String? = null
-    private var hasObservedFormId = false
-    private var observedFormId: String? = null
-    private var appliedFocusedKey: String? = null
+
+    private data class SaleRowViews(
+        val category: String,
+        val tilQty: TextInputLayout,
+        val etQty: TextInputEditText,
+        val tilCost: TextInputLayout,
+        val etCost: TextInputEditText,
+        val tilFinance: TextInputLayout,
+        val actvFinance: AutoCompleteTextView,
+        val tilModel: TextInputLayout,
+        val etModel: MaterialAutoCompleteTextView,
+        val btnClear: MaterialButton,
+        val tvPreview: TextView
+    )
+
+    private lateinit var mobileRow: SaleRowViews
+    private lateinit var cdRow: SaleRowViews
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -77,12 +90,40 @@ class AddEntryFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        mobileRow = SaleRowViews(
+            category = SaleItem.CATEGORY_MOBILE,
+            tilQty = binding.tilMobileRowQty,
+            etQty = binding.etMobileRowQty,
+            tilCost = binding.tilMobileRowCost,
+            etCost = binding.etMobileRowCost,
+            tilFinance = binding.tilMobileRowFinance,
+            actvFinance = binding.actvMobileRowFinance,
+            tilModel = binding.tilMobileRowModel,
+            etModel = binding.etMobileRowModel,
+            btnClear = binding.btnClearMobileRow,
+            tvPreview = binding.tvMobileRowPreview
+        )
+        cdRow = SaleRowViews(
+            category = SaleItem.CATEGORY_CD,
+            tilQty = binding.tilCdRowQty,
+            etQty = binding.etCdRowQty,
+            tilCost = binding.tilCdRowCost,
+            etCost = binding.etCdRowCost,
+            tilFinance = binding.tilCdRowFinance,
+            actvFinance = binding.actvCdRowFinance,
+            tilModel = binding.tilCdRowModel,
+            etModel = binding.etCdRowModel,
+            btnClear = binding.btnClearCdRow,
+            tvPreview = binding.tvCdRowPreview
+        )
+
         setupShopDropdown()
         setupDatePicker()
         setupFixedTextWatchers()
-        listOf(binding.etItemQuantity, binding.etItemUnitValue, binding.etCdCount, binding.etMobileCount)
+        listOf(binding.etMobileRowQty, binding.etMobileRowCost, binding.etCdRowQty, binding.etCdRowCost, binding.etCdCount, binding.etMobileCount)
             .forEach(::enforceDigitsOnly)
-        setupSaleItemEntry()
+        setupSaleRow(mobileRow, isLastRow = false)
+        setupSaleRow(cdRow, isLastRow = true)
         setupAutoScroll()
         setupButtons()
 
@@ -94,8 +135,8 @@ class AddEntryFragment : Fragment() {
         binding.actvShopName.setOnItemClickListener { parent, _, position, _ ->
             val selected = parent.getItemAtPosition(position) as String
             viewModel.updateShop(selected)
-            binding.actvItemCategory.requestFocus()
-            smoothScrollToFocusedView(binding.actvItemCategory)
+            binding.etMobileRowQty.requestFocus()
+            smoothScrollToFocusedView(binding.etMobileRowQty)
         }
 
         binding.actvShopName.addTextChangedListener(object : TextWatcher {
@@ -109,46 +150,40 @@ class AddEntryFragment : Fragment() {
         })
     }
 
-    private fun setupSaleItemEntry() {
-        val categories = listOf(SaleItem.CATEGORY_MOBILE, SaleItem.CATEGORY_CD)
-        binding.actvItemCategory.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, categories))
-        binding.actvItemCategory.setText(SaleItem.CATEGORY_MOBILE, false)
-        binding.togglePaymentMethod.check(R.id.btnReadyCash)
-        binding.togglePaymentMethod.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isChecked) {
-                val isFinance = checkedId == R.id.btnFinance
-                binding.tilFinanceProvider.visibility = if (isFinance) View.VISIBLE else View.GONE
-                if (!isFinance) binding.actvFinanceProvider.setText("", false)
+    private fun setupSaleRow(row: SaleRowViews, isLastRow: Boolean) {
+        row.etQty.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                row.etQty.error = null
+                if (!isUpdatingFromViewModel) {
+                    viewModel.updateRowDraft(row.category, quantity = s?.toString().orEmpty())
+                }
             }
-        }
-        val dismissKeyboardOnPaymentTap = View.OnClickListener {
-            dismissKeyboardAndClearFocus()
-            val target = if (binding.togglePaymentMethod.checkedButtonId == R.id.btnFinance) {
-                binding.tilFinanceProvider
-            } else {
-                binding.btnAddSaleItem
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        row.etCost.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                row.etCost.error = null
+                if (!isUpdatingFromViewModel) {
+                    viewModel.updateRowDraft(row.category, cost = s?.toString().orEmpty())
+                }
             }
-            smoothScrollToFocusedView(target)
-        }
-        binding.btnReadyCash.setOnClickListener(dismissKeyboardOnPaymentTap)
-        binding.btnFinance.setOnClickListener(dismissKeyboardOnPaymentTap)
-        binding.etItemUnitValue.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                dismissKeyboardAndClearFocus()
-                true
-            } else {
-                false
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        row.actvFinance.setOnItemClickListener { parent, _, position, _ ->
+            val selected = parent.getItemAtPosition(position)?.toString().orEmpty()
+            row.actvFinance.error = null
+            if (!isUpdatingFromViewModel) {
+                viewModel.updateRowDraft(row.category, financeProvider = selected)
             }
+            row.etModel.requestFocus()
+            smoothScrollToFocusedView(row.etModel)
         }
-        binding.actvItemCategory.setOnItemClickListener { _, _, _, _ ->
-            configureModelSuggestions(binding.actvItemCategory.text?.toString().orEmpty(), viewModel.uiState.value.allEntries)
-        }
-        binding.etItemModel.setOnItemClickListener { parent, _, position, _ ->
-            val selected = parent.getItemAtPosition(position).toString()
-            binding.etItemModel.setText(selected, false)
-            binding.etItemModel.setSelection(selected.length)
-        }
-        binding.etItemModel.filters = binding.etItemModel.filters + InputFilter { source, start, end, _, _, _ ->
+
+        row.etModel.filters = row.etModel.filters + InputFilter { source, start, end, _, _, _ ->
             val filtered = buildString {
                 for (index in start until end) {
                     val character = source[index]
@@ -157,96 +192,128 @@ class AddEntryFragment : Fragment() {
             }
             if (filtered.length == end - start) null else filtered
         }
-        binding.btnAddSaleItem.setOnClickListener { saveEditorItem() }
+
+        row.etModel.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!isUpdatingFromViewModel) {
+                    viewModel.updateRowDraft(row.category, modelName = s?.toString().orEmpty())
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        row.etModel.setOnItemClickListener { parent, _, position, _ ->
+            val selected = parent.getItemAtPosition(position).toString()
+            row.etModel.setText(selected, false)
+            row.etModel.setSelection(selected.length)
+            if (!isUpdatingFromViewModel) {
+                viewModel.updateRowDraft(row.category, modelName = selected)
+            }
+        }
+
+        if (isLastRow) {
+            row.etModel.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    dismissKeyboardAndClearFocus()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        row.btnClear.setOnClickListener {
+            clearRowErrors(row)
+            viewModel.clearRowDraft(row.category)
+        }
     }
 
-    private fun configureModelSuggestions(category: String, entries: List<com.naseeb.salestracker.data.model.SalesEntry>) {
-        val modelInput: MaterialAutoCompleteTextView = binding.etItemModel
-        if (category == currentModelSuggestionCategory && entries === currentModelSuggestionEntries) return
-        currentModelSuggestionCategory = category
+    private fun clearRowErrors(row: SaleRowViews) {
+        row.etQty.error = null
+        row.etCost.error = null
+        row.actvFinance.error = null
+    }
+
+    private fun validateRow(row: SaleRowViews, draft: SaleRowDraft): Boolean {
+        if (!draft.hasAnyInput && draft.editingItemId == null) {
+            clearRowErrors(row)
+            return true
+        }
+        val qty = draft.quantity.trim().toIntOrNull()
+        val trimmedCost = draft.cost.trim()
+        val cost = if (trimmedCost.isEmpty()) 0L else trimmedCost.toLongOrNull()
+        val qtyInvalid = qty == null || qty <= 0 || qty > 999_999
+        val costInvalid = cost == null || cost < 0L || cost > 999_999_999L
+        row.etQty.error = if (qtyInvalid) getString(R.string.error_quantity_positive) else null
+        row.etCost.error = if (costInvalid) getString(R.string.error_unit_value) else null
+        if (qtyInvalid) {
+            row.etQty.requestFocus()
+            smoothScrollToFocusedView(row.etQty)
+            return false
+        }
+        if (costInvalid) {
+            row.etCost.requestFocus()
+            smoothScrollToFocusedView(row.etCost)
+            return false
+        }
+        return true
+    }
+
+    private fun configureModelSuggestions(entries: List<SalesEntry>) {
+        if (entries === currentModelSuggestionEntries) return
         currentModelSuggestionEntries = entries
-        val suggestions = SaleModelSuggestions.forCategory(category, entries)
+        applySuggestionsToField(mobileRow.etModel, SaleModelSuggestions.forCategory(SaleItem.CATEGORY_MOBILE, entries))
+        applySuggestionsToField(cdRow.etModel, SaleModelSuggestions.forCategory(SaleItem.CATEGORY_CD, entries))
+    }
+
+    private fun applySuggestionsToField(field: MaterialAutoCompleteTextView, suggestions: List<String>) {
         if (suggestions.isEmpty()) {
-            modelInput.setAdapter(null)
+            field.setAdapter(null)
             return
         }
-        modelInput.threshold = 1
-        modelInput.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, suggestions))
+        field.threshold = 1
+        field.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, suggestions))
     }
 
-    private fun buildValidatedEditorItem(): SaleItem? {
-        val model = binding.etItemModel.text?.toString()?.trim().orEmpty()
-        val quantity = binding.etItemQuantity.text?.toString()?.toIntOrNull()
-        val value = binding.etItemUnitValue.text?.toString()?.toLongOrNull()
-        val finance = binding.togglePaymentMethod.checkedButtonId == R.id.btnFinance
-        val provider = binding.actvFinanceProvider.text?.toString()?.trim().orEmpty()
-        if (model.isBlank() || quantity == null || quantity <= 0 || value == null || value < 0 || (finance && provider.isBlank())) {
-            binding.etItemModel.error = if (model.isBlank()) getString(R.string.error_model_required) else null
-            binding.etItemQuantity.error = if (quantity == null || quantity <= 0) getString(R.string.error_quantity_positive) else null
-            binding.etItemUnitValue.error = if (value == null || value < 0) getString(R.string.error_unit_value) else null
-            binding.actvFinanceProvider.error = if (finance && provider.isBlank()) getString(R.string.error_finance_provider) else null
-            return null
-        }
-        return SaleItem(
-            id = editingSaleItemId ?: UUID.randomUUID().toString(),
-            category = binding.actvItemCategory.text?.toString()?.trim().orEmpty(),
-            modelName = model,
-            quantity = quantity,
-            unitSaleValue = value,
-            paymentMethod = if (finance) SaleItem.PAYMENT_FINANCE else SaleItem.PAYMENT_READY_CASH,
-            financeProvider = if (finance) provider else null
-        )
-    }
+    private fun renderSaleRow(row: SaleRowViews, draft: SaleRowDraft) {
+        setTextIfDifferent(row.etQty, draft.quantity)
+        setTextIfDifferent(row.etCost, draft.cost)
+        setTextIfDifferent(row.actvFinance, draft.financeProvider)
+        setTextIfDifferent(row.etModel, draft.modelName)
 
-    private fun saveEditorItem() {
-        val item = buildValidatedEditorItem() ?: return
-        if (editingSaleItemId == null) viewModel.addSaleItem(item) else viewModel.updateSaleItem(item)
-        resetSaleItemEditor()
-    }
+        row.btnClear.visibility = if (draft.hasAnyInput || draft.editingItemId != null) View.VISIBLE else View.INVISIBLE
 
-    private fun populateEditorForItem(item: SaleItem, scrollToField: Boolean = true) {
-        editingSaleItemId = item.id
-        binding.actvItemCategory.setText(item.category, false)
-        configureModelSuggestions(item.category, viewModel.uiState.value.allEntries)
-        binding.etItemModel.setText(item.modelName)
-        binding.etItemQuantity.setText(item.quantity.toString())
-        binding.etItemUnitValue.setText(item.unitSaleValue.toString())
-        val isFinance = item.paymentMethod == SaleItem.PAYMENT_FINANCE
-        binding.togglePaymentMethod.check(if (isFinance) R.id.btnFinance else R.id.btnReadyCash)
-        binding.actvFinanceProvider.setText(item.financeProvider.orEmpty(), false)
-        binding.btnAddSaleItem.setText(R.string.action_update_item)
-        if (scrollToField) {
-            smoothScrollToFocusedView(binding.etItemModel)
-        }
-    }
-
-    private fun resetSaleItemEditor() {
-        editingSaleItemId = null
-        appliedFocusedKey = null
-        binding.btnAddSaleItem.setText(R.string.action_add_item)
-        binding.etItemModel.error = null
-        binding.etItemQuantity.error = null
-        binding.etItemUnitValue.error = null
-        binding.actvFinanceProvider.error = null
-        binding.etItemModel.setText("")
-        binding.etItemQuantity.setText("1")
-        binding.etItemUnitValue.setText("")
-        binding.actvFinanceProvider.setText("", false)
-        binding.actvItemCategory.setText(SaleItem.CATEGORY_MOBILE, false)
-        configureModelSuggestions(SaleItem.CATEGORY_MOBILE, viewModel.uiState.value.allEntries)
-        binding.togglePaymentMethod.check(R.id.btnReadyCash)
-    }
-
-    private fun renderSaleItems(items: List<SaleItem>, financeOptions: List<String>, focusedItemId: String?) {
-        if (financeOptions != currentRenderedProviderOptions) {
-            binding.actvFinanceProvider.setAdapter(ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, financeOptions))
-            currentRenderedProviderOptions = financeOptions.toList()
-        }
-        val visibleItems = if (focusedItemId != null) {
-            items.filter { it.id == focusedItemId }
+        val previewItem = draft.toSaleItemOrNull(row.category)
+        if (previewItem != null) {
+            val paymentLabel = previewItem.financeProvider ?: SaleItem.PAYMENT_READY_CASH
+            val unitFormatted = IndianCurrencyFormatter.format(previewItem.unitSaleValue)
+            val totalFormatted = IndianCurrencyFormatter.format(previewItem.lineTotal)
+            row.tvPreview.text = "${previewItem.quantity} × ₹$unitFormatted = ₹$totalFormatted · $paymentLabel"
+            row.tvPreview.visibility = View.VISIBLE
         } else {
-            items
+            row.tvPreview.visibility = View.GONE
         }
+    }
+
+    private fun renderFinanceRowAdapters(financeOptions: List<String>) {
+        val sortedOptions = financeOptions.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        if (sortedOptions == currentRenderedProviderOptions) return
+        currentRenderedProviderOptions = sortedOptions
+        val mobileAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, sortedOptions)
+        val cdAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, sortedOptions)
+        mobileRow.actvFinance.setAdapter(mobileAdapter)
+        cdRow.actvFinance.setAdapter(cdAdapter)
+    }
+
+    private fun renderSaleItems(form: FormState) {
+        val activeEditingIds = setOfNotNull(form.mobileDraft.editingItemId, form.cdDraft.editingItemId)
+        val visibleItems = (if (form.focusedItemId != null) {
+            form.items.filter { it.id == form.focusedItemId }
+        } else {
+            form.items
+        }).filterNot { it.id in activeEditingIds }
+
         if (visibleItems == currentRenderedSaleItems) return
         currentRenderedSaleItems = visibleItems.toList()
         binding.llSaleItems.removeAllViews()
@@ -265,6 +332,8 @@ class AddEntryFragment : Fragment() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(0, rowPadV, 0, rowPadV)
             }
+            val itemTitle = if (item.modelName.isNotBlank()) "${item.category} (${item.modelName})" else item.category
+            val itemLabelForA11y = item.modelName.ifBlank { item.category }
             val details = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = (8 * density).toInt()
@@ -272,7 +341,7 @@ class AddEntryFragment : Fragment() {
                 textSize = 13.5f
                 setTextColor(textMainColor)
                 text = buildString {
-                    append("${item.quantity} × ${item.modelName} · ₹${item.unitSaleValue}")
+                    append("${item.quantity} × $itemTitle · ₹${IndianCurrencyFormatter.format(item.unitSaleValue)}")
                     append(" · ${item.paymentMethod}")
                     item.financeProvider?.let { append(" · $it") }
                 }
@@ -280,23 +349,23 @@ class AddEntryFragment : Fragment() {
             val edit = android.widget.ImageButton(context).apply {
                 layoutParams = LinearLayout.LayoutParams(buttonSize, buttonSize)
                 setImageResource(R.drawable.ic_edit)
-                contentDescription = context.getString(R.string.action_edit_item_description, item.modelName)
+                contentDescription = context.getString(R.string.action_edit_item_description, itemLabelForA11y)
                 setBackgroundResource(rippleAttr.resourceId)
                 scaleType = android.widget.ImageView.ScaleType.CENTER
                 setOnClickListener {
-                    populateEditorForItem(item, scrollToField = true)
+                    viewModel.startEditingRowItem(item)
+                    val targetRow = if (item.category == SaleItem.CATEGORY_MOBILE) mobileRow else cdRow
+                    targetRow.etQty.requestFocus()
+                    smoothScrollToFocusedView(targetRow.etQty)
                 }
             }
             val delete = android.widget.ImageButton(context).apply {
                 layoutParams = LinearLayout.LayoutParams(buttonSize, buttonSize)
                 setImageResource(R.drawable.ic_delete)
-                contentDescription = context.getString(R.string.action_remove_item_description, item.modelName)
+                contentDescription = context.getString(R.string.action_remove_item_description, itemLabelForA11y)
                 setBackgroundResource(rippleAttr.resourceId)
                 scaleType = android.widget.ImageView.ScaleType.CENTER
                 setOnClickListener {
-                    if (editingSaleItemId == item.id) {
-                        resetSaleItemEditor()
-                    }
                     viewModel.removeSaleItem(item.id)
                 }
             }
@@ -469,13 +538,16 @@ class AddEntryFragment : Fragment() {
     private fun setupAutoScroll() {
         val inputViews = mutableListOf<View>(
             binding.actvShopName,
+            binding.etMobileRowQty,
+            binding.etMobileRowCost,
+            binding.actvMobileRowFinance,
+            binding.etMobileRowModel,
+            binding.etCdRowQty,
+            binding.etCdRowCost,
+            binding.actvCdRowFinance,
+            binding.etCdRowModel,
             binding.etCdCount,
-            binding.etMobileCount,
-            binding.actvItemCategory,
-            binding.etItemModel,
-            binding.etItemQuantity,
-            binding.etItemUnitValue,
-            binding.actvFinanceProvider
+            binding.etMobileCount
         )
         val financeViews = currentRenderedFinanceOptions.mapNotNull { financeEditTextMap[it] }
         inputViews.addAll(financeViews)
@@ -561,38 +633,26 @@ class AddEntryFragment : Fragment() {
 
     private fun setupButtons() {
         binding.btnSubmit.setOnClickListener {
-            val focusedItemId = viewModel.uiState.value.formState.focusedItemId
-            if (focusedItemId != null && editingSaleItemId == focusedItemId) {
-                val updated = buildValidatedEditorItem() ?: return@setOnClickListener
-                viewModel.updateSaleItem(updated)
-                resetSaleItemEditor()
-                hideKeyboard()
-                activity?.currentFocus?.clearFocus()
-                binding.root.clearFocus()
-                viewModel.submitEntry()
-                return@setOnClickListener
+            val form = viewModel.uiState.value.formState
+            val legacyEntry = form.isEditing && form.items.isEmpty()
+            if (!legacyEntry) {
+                if (!validateRow(mobileRow, form.mobileDraft)) return@setOnClickListener
+                if (!validateRow(cdRow, form.cdDraft)) return@setOnClickListener
+                if (form.effectiveItems.isEmpty()) {
+                    viewModel.notifyWarning(getString(R.string.error_enter_item_to_save))
+                    mobileRow.etQty.requestFocus()
+                    smoothScrollToFocusedView(mobileRow.etQty)
+                    return@setOnClickListener
+                }
             }
-            val itemEditorHasUnsavedValues = binding.etItemModel.text?.isNotBlank() == true ||
-                binding.etItemUnitValue.text?.isNotBlank() == true ||
-                (binding.etItemQuantity.text?.toString() != "1" && binding.etItemQuantity.text?.isNotBlank() == true) ||
-                (binding.togglePaymentMethod.checkedButtonId == R.id.btnFinance && binding.actvFinanceProvider.text?.isNotBlank() == true)
-            if (editingSaleItemId != null || itemEditorHasUnsavedValues) {
-                androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                    .setTitle(R.string.dialog_unsaved_item_title)
-                    .setMessage(R.string.dialog_unsaved_item_message)
-                    .setPositiveButton(R.string.action_ok, null)
-                    .show()
-                return@setOnClickListener
-            }
-            hideKeyboard()
-            activity?.currentFocus?.clearFocus()
-            binding.root.clearFocus()
+            dismissKeyboardAndClearFocus()
             viewModel.submitEntry()
         }
 
         binding.btnCancelEdit.setOnClickListener {
             hideKeyboard()
-            resetSaleItemEditor()
+            clearRowErrors(mobileRow)
+            clearRowErrors(cdRow)
             viewModel.cancelEdit()
         }
     }
@@ -613,7 +673,8 @@ class AddEntryFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.events.collect { event ->
                     if (event is UiEvent.ScrollToTop) {
-                        resetSaleItemEditor()
+                        clearRowErrors(mobileRow)
+                        clearRowErrors(cdRow)
                         isScrollingToTop = true
                         hideKeyboard()
                         activity?.currentFocus?.clearFocus()
@@ -639,8 +700,8 @@ class AddEntryFragment : Fragment() {
         val formState: FormState,
         val shopList: List<String>,
         val financeOptions: List<String>,
-        val allEntries: List<com.naseeb.salestracker.data.model.SalesEntry>,
-        val matchingExistingEntry: com.naseeb.salestracker.data.model.SalesEntry?,
+        val allEntries: List<SalesEntry>,
+        val matchingExistingEntry: SalesEntry?,
         val showCalculatedSummary: Boolean
     )
 
@@ -661,30 +722,21 @@ class AddEntryFragment : Fragment() {
                     .distinctUntilChanged()
                     .collect { subState ->
                         val form = subState.formState
-                        val currentFocusKey = form.focusedItemId?.let { "${form.id}:$it" }
-                        if (hasObservedFormId && (observedFormId != form.id || (currentFocusKey != null && appliedFocusedKey != currentFocusKey))) {
-                            resetSaleItemEditor()
-                        }
-                        observedFormId = form.id
-                        hasObservedFormId = true
                         isUpdatingFromViewModel = true
 
                         updateShopDropdown(subState.shopList)
                         buildFinanceFields(subState.financeOptions)
-                        renderSaleItems(form.items, subState.financeOptions, form.focusedItemId)
-                        configureModelSuggestions(binding.actvItemCategory.text?.toString().orEmpty(), subState.allEntries)
-
-                        if (currentFocusKey != null && appliedFocusedKey != currentFocusKey) {
-                            form.items.firstOrNull { it.id == form.focusedItemId }?.let { targetItem ->
-                                appliedFocusedKey = currentFocusKey
-                                populateEditorForItem(targetItem, scrollToField = true)
-                            }
-                        }
+                        renderFinanceRowAdapters(subState.financeOptions)
+                        configureModelSuggestions(subState.allEntries)
 
                         setTextIfDifferent(binding.etEntryDate, DateFormats.formatForDisplay(form.date))
                         setTextIfDifferent(binding.actvShopName, form.shop)
                         setTextIfDifferent(binding.etCdCount, form.cd)
                         setTextIfDifferent(binding.etMobileCount, form.mobile)
+
+                        renderSaleRow(mobileRow, form.mobileDraft)
+                        renderSaleRow(cdRow, form.cdDraft)
+                        renderSaleItems(form)
 
                         for (opt in subState.financeOptions) {
                             val strVal = form.financeMap[opt] ?: ""
@@ -701,17 +753,22 @@ class AddEntryFragment : Fragment() {
                             if (!legacyEntry && subState.showCalculatedSummary) View.VISIBLE else View.GONE
                         binding.cardLegacyUnits.visibility = if (legacyEntry) View.VISIBLE else View.GONE
                         binding.cardLegacyFinance.visibility = if (legacyEntry) View.VISIBLE else View.GONE
-                        val cdCount = form.items.filter { it.category == SaleItem.CATEGORY_CD }.sumOf { it.quantity }
-                        val mobileCount = form.items.filter { it.category == SaleItem.CATEGORY_MOBILE }.sumOf { it.quantity }
-                        binding.tvSummaryUnits.text = if (form.items.isEmpty() && legacyEntry) {
+
+                        val effectiveItems = form.effectiveItems
+                        val cdCount = effectiveItems.filter { it.category == SaleItem.CATEGORY_CD }.sumOf { it.quantity }
+                        val mobileCount = effectiveItems.filter { it.category == SaleItem.CATEGORY_MOBILE }.sumOf { it.quantity }
+                        binding.tvSummaryUnits.text = if (effectiveItems.isEmpty() && legacyEntry) {
                             getString(R.string.summary_legacy_units, form.cd.ifBlank { "0" }, form.mobile.ifBlank { "0" }, form.totalCount)
-                        } else getString(R.string.summary_units, cdCount, mobileCount, form.totalCount)
+                        } else {
+                            getString(R.string.summary_units, cdCount, mobileCount, form.totalCount)
+                        }
                         binding.tvSummaryCash.text = getString(R.string.summary_ready_cash, form.readyCashCount)
                         binding.tvSummaryFinance.text = getString(R.string.summary_finance, form.totalFinance)
-                        val providerOptions = (subState.financeOptions + form.items.mapNotNull { it.financeProvider } + form.financeMap.keys)
+                        val providerOptions = (subState.financeOptions + effectiveItems.mapNotNull { it.financeProvider } + form.financeMap.keys)
                             .distinctBy { it.trim().lowercase() }
+                            .sortedWith(String.CASE_INSENSITIVE_ORDER)
                         val providerCounts = providerOptions.mapNotNull { provider ->
-                            val count = if (form.items.isNotEmpty()) form.financeCount(provider)
+                            val count = if (effectiveItems.isNotEmpty()) form.financeCount(provider)
                             else form.financeMap[provider]?.toIntOrNull() ?: 0
                             if (count > 0) "$provider $count" else null
                         }
@@ -771,10 +828,7 @@ class AddEntryFragment : Fragment() {
         currentRenderedProviderOptions = emptyList()
         currentRenderedShops = emptyList()
         currentRenderedSaleItems = null
-        currentModelSuggestionCategory = null
         currentModelSuggestionEntries = null
-        hasObservedFormId = false
-        appliedFocusedKey = null
         _binding = null
     }
 }

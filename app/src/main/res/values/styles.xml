@@ -23,6 +23,38 @@
         <item name="hintTextColor">@color/text_muted</item>
     </style>
 
+    <style name="TextAppearance.SalesTracker.CompactHint" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <!-- Compact Horizontal Row Outlined Input Fields -->
+    <style name="Widget.SalesTracker.TextInputLayout.Curved.Compact" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxCornerRadiusTopStart">10dp</item>
+        <item name="boxCornerRadiusTopEnd">10dp</item>
+        <item name="boxCornerRadiusBottomStart">10dp</item>
+        <item name="boxCornerRadiusBottomEnd">10dp</item>
+        <item name="boxStrokeColor">@color/card_border</item>
+        <item name="boxBackgroundColor">@color/white</item>
+        <item name="hintTextColor">@color/text_muted</item>
+        <item name="hintTextAppearance">@style/TextAppearance.SalesTracker.CompactHint</item>
+        <item name="errorIconDrawable">@null</item>
+    </style>
+
+    <!-- Compact Horizontal Row Dropdown Input Fields -->
+    <style name="Widget.SalesTracker.TextInputLayout.Curved.Compact.Dropdown" parent="Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
+        <item name="boxCornerRadiusTopStart">10dp</item>
+        <item name="boxCornerRadiusTopEnd">10dp</item>
+        <item name="boxCornerRadiusBottomStart">10dp</item>
+        <item name="boxCornerRadiusBottomEnd">10dp</item>
+        <item name="boxStrokeColor">@color/card_border</item>
+        <item name="boxBackgroundColor">@color/white</item>
+        <item name="hintTextColor">@color/text_muted</item>
+        <item name="hintTextAppearance">@style/TextAppearance.SalesTracker.CompactHint</item>
+        <item name="endIconMinSize">24dp</item>
+        <item name="endIconTint">@color/text_muted</item>
+        <item name="errorIconDrawable">@null</item>
+    </style>
+
     <!-- Locked/Readonly Calculated Fields -->
     <style name="Widget.SalesTracker.TextInputLayout.Curved.Locked" parent="Widget.Material3.TextInputLayout.OutlinedBox">
         <item name="boxCornerRadiusTopStart">12dp</item>

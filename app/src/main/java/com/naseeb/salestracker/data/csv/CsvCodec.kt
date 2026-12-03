@@ -46,33 +46,31 @@ object CsvCodec {
             }
         }
 
-        val headers = mutableListOf("DATE", "SHOP NAME", "CD", "MOBILE", "TOTAL COUNT")
+        val headers = mutableListOf(
+            "DATE", "SHOP NAME",
+            "CD", "CD COST",
+            "MOBILE", "MOBILE COST",
+            "TOTAL COUNT", "TOTAL AMOUNT"
+        )
         headers.addAll(allFinanceOptions.map { sanitizeForCsv(it.uppercase()) })
-        headers.addAll(listOf("TOTAL FINANCE", "READY CASH", "TOTAL SALES VALUE", "ITEM CATEGORY", "MODEL NAME", "QUANTITY", "UNIT SALE VALUE", "PAYMENT METHOD", "FINANCE PROVIDER"))
+        headers.addAll(listOf("TOTAL FINANCE", "READY CASH"))
 
         writer.append(headers.joinToString(",") { escapeHeader(it) }).append('\n')
         for (entry in entries) {
-            val items = entry.items.ifEmpty { listOf(null) }
-            for (item in items) {
-                val cols = mutableListOf(
-                    sanitizeForCsv(DateFormats.formatForDisplay(entry.date)),
-                    sanitizeForCsv(entry.shop),
-                    entry.getCategoryCount(SaleItem.CATEGORY_CD).toString(),
-                    entry.getCategoryCount(SaleItem.CATEGORY_MOBILE).toString(),
-                    entry.totalCount.toString()
-                )
-                for (opt in allFinanceOptions) cols.add(entry.getFinanceValue(opt).toString())
-                cols.add(entry.totalFinance.toString())
-                cols.add(entry.readyCashCount.toString())
-                cols.add(entry.totalSalesValue.toString())
-                cols.add(item?.category?.let(::sanitizeForCsv).orEmpty())
-                cols.add(item?.modelName?.let(::sanitizeForCsv).orEmpty())
-                cols.add(item?.quantity?.toString().orEmpty())
-                cols.add(item?.unitSaleValue?.toString().orEmpty())
-                cols.add(item?.paymentMethod?.let(::sanitizeForCsv).orEmpty())
-                cols.add(item?.financeProvider?.let(::sanitizeForCsv).orEmpty())
-                writer.append(cols.joinToString(",") { escapeField(it) }).append('\n')
-            }
+            val cols = mutableListOf(
+                sanitizeForCsv(DateFormats.formatForDisplay(entry.date)),
+                sanitizeForCsv(entry.shop),
+                entry.getCategoryCount(SaleItem.CATEGORY_CD).toString(),
+                entry.getCategoryCost(SaleItem.CATEGORY_CD).toString(),
+                entry.getCategoryCount(SaleItem.CATEGORY_MOBILE).toString(),
+                entry.getCategoryCost(SaleItem.CATEGORY_MOBILE).toString(),
+                entry.totalCount.toString(),
+                entry.totalSalesValue.toString()
+            )
+            for (opt in allFinanceOptions) cols.add(entry.getFinanceValue(opt).toString())
+            cols.add(entry.totalFinance.toString())
+            cols.add(entry.readyCashCount.toString())
+            writer.append(cols.joinToString(",") { escapeField(it) }).append('\n')
         }
         writer.flush()
     }
@@ -132,19 +130,30 @@ object CsvCodec {
         val headerRow = header.map { desanitizeFromCsv(it.trim()).uppercase() }
         if (headerRow.size < 6) return CsvDecodeResult.InvalidHeader
 
-        // Validate leading columns
+        val cdColumn = headerRow.indexOf("CD")
+        val mobileColumn = headerRow.indexOf("MOBILE")
+        val totalCountColumn = headerRow.indexOf("TOTAL COUNT")
         if (headerRow[0] != "DATE" || headerRow[1] != "SHOP NAME" ||
-            headerRow[2] != "CD" || headerRow[3] != "MOBILE" ||
-            headerRow[4] != "TOTAL COUNT"
+            cdColumn < 2 || mobileColumn < 2 || totalCountColumn < 2
         ) {
             return CsvDecodeResult.InvalidHeader
         }
 
+        val cdCostColumn = headerRow.indexOf("CD COST")
+        val mobileCostColumn = headerRow.indexOf("MOBILE COST")
+        val readyCashColumn = headerRow.indexOf("READY CASH")
+
+        val reservedSummaryColumns = setOf(
+            "CD", "CD COST", "MOBILE", "MOBILE COST", "TOTAL COUNT", "TOTAL AMOUNT",
+            "TOTAL FINANCE", "READY CASH", "TOTAL SALES VALUE",
+            "ITEM CATEGORY", "MODEL NAME", "QUANTITY", "UNIT SALE VALUE", "PAYMENT METHOD", "FINANCE PROVIDER"
+        )
+
         // Identify finance columns
         val financeColumns = mutableListOf<Pair<Int, String>>()
-        for (i in 5 until headerRow.size) {
+        for (i in 2 until headerRow.size) {
             val col = headerRow[i]
-            if (col in setOf("TOTAL FINANCE", "READY CASH", "TOTAL SALES VALUE", "ITEM CATEGORY", "MODEL NAME", "QUANTITY", "UNIT SALE VALUE", "PAYMENT METHOD", "FINANCE PROVIDER")) continue
+            if (col in reservedSummaryColumns) continue
             // Find matched finance option name or use title-cased column name
             val matchedName = fallbackFinances.firstOrNull { it.equals(col, ignoreCase = true) }
                 ?: col.lowercase().replaceFirstChar { it.uppercase() }
@@ -198,12 +207,36 @@ object CsvCodec {
                 return num
             }
 
-            val cd = parseCount(row[2])
-            val mobile = parseCount(row[3])
+            fun parseCost(s: String): Long? {
+                val trimmed = s.trim()
+                if (trimmed.isEmpty()) return 0L
+                val num = trimmed.toLongOrNull()
+                if (num == null || num < 0L) return null
+                return num
+            }
+
+            val cd = parseCount(row[cdColumn])
+            val mobile = parseCount(row[mobileColumn])
             if (cd == null || mobile == null) {
                 skipped.add(SkippedRow(lineNumber, "unparseable or negative count"))
                 continue
             }
+
+            val cdCost = if (cdCostColumn >= 0) parseCost(row[cdCostColumn]) else 0L
+            val mobileCost = if (mobileCostColumn >= 0) parseCost(row[mobileCostColumn]) else 0L
+            if (cdCost == null || mobileCost == null) {
+                skipped.add(SkippedRow(lineNumber, "unparseable or negative cost"))
+                continue
+            }
+
+            val readyCash = if (readyCashColumn >= 0 && row[readyCashColumn].isNotBlank()) {
+                val parsedCash = parseCount(row[readyCashColumn])
+                if (parsedCash == null) {
+                    skipped.add(SkippedRow(lineNumber, "unparseable or negative ready cash"))
+                    continue
+                }
+                parsedCash
+            } else 0
 
             val financeValues = mutableMapOf<String, Int>()
             var parseError = false
@@ -235,7 +268,7 @@ object CsvCodec {
                 val unitValue = row[unitValueColumn].trim().toLongOrNull()
                 val payment = desanitizeFromCsv(row[paymentColumn].trim())
                 val provider = if (providerColumn >= 0) desanitizeFromCsv(row[providerColumn].trim()).ifBlank { null } else null
-                if (category !in setOf(SaleItem.CATEGORY_CD, SaleItem.CATEGORY_MOBILE) || model.isBlank() ||
+                if (category !in setOf(SaleItem.CATEGORY_CD, SaleItem.CATEGORY_MOBILE) ||
                     quantity == null || quantity == 0 || unitValue == null || unitValue < 0 || unitValue > 999_999_999L ||
                     payment !in setOf(SaleItem.PAYMENT_READY_CASH, SaleItem.PAYMENT_FINANCE) ||
                     (payment == SaleItem.PAYMENT_FINANCE && provider.isNullOrBlank()) ||
@@ -253,6 +286,9 @@ object CsvCodec {
                 shop = shop,
                 cd = if (rowItem == null) cd else 0,
                 mobile = if (rowItem == null) mobile else 0,
+                cdCost = if (rowItem == null) cdCost else 0L,
+                mobileCost = if (rowItem == null) mobileCost else 0L,
+                readyCash = if (rowItem == null) readyCash else 0,
                 financeValues = if (rowItem == null) financeValues else emptyMap(),
                 items = listOfNotNull(rowItem)
             )

@@ -78,14 +78,8 @@ class ViewDataFragment : Fragment() {
 
     private fun setupRecyclerView() {
         adapter = SalesEntryAdapter(
-            onEditClick = { entry, item ->
-                if (item != null) {
-                    viewModel.editEntryItem(entry, item)
-                } else {
-                    viewModel.editEntry(entry)
-                }
-            },
-            onDeleteClick = { entry, item -> confirmDelete(entry, item) },
+            onEditClick = { entry -> viewModel.editEntry(entry) },
+            onDeleteClick = { entry -> confirmDelete(entry) },
             onDetailClick = { entry -> showEntryDetails(entry) }
         )
         binding.rvRecords.layoutManager = LinearLayoutManager(requireContext())
@@ -93,20 +87,29 @@ class ViewDataFragment : Fragment() {
     }
 
     private fun showEntryDetails(entry: SalesEntry) {
-        val message = if (entry.items.isEmpty()) {
+        val cdCount = entry.getCategoryCount(com.naseeb.salestracker.data.model.SaleItem.CATEGORY_CD)
+        val mobileCount = entry.getCategoryCount(com.naseeb.salestracker.data.model.SaleItem.CATEGORY_MOBILE)
+        val message = if (entry.items.isEmpty() && !entry.hasKnownSalesValue) {
             getString(R.string.details_legacy_record, entry.cd, entry.mobile, entry.totalCount, entry.totalFinance)
         } else {
             buildString {
                 append("${entry.shop} · ${DateFormats.formatForDisplay(entry.date)}\n\n")
-                entry.items.forEachIndexed { index, item ->
-                    append("${index + 1}. ${item.category} · ${item.modelName}\n")
-                    append("   Qty ${item.quantity} × ₹${IndianCurrencyFormatter.format(item.unitSaleValue)}")
-                    append(" = ₹${IndianCurrencyFormatter.format(item.lineTotal)}\n")
-                    append("   ${item.paymentMethod}")
-                    item.financeProvider?.let { append(" · $it") }
-                    if (index < entry.items.lastIndex) append("\n\n")
+                append("CD: $cdCount units · ₹${IndianCurrencyFormatter.format(entry.getCategoryCost(com.naseeb.salestracker.data.model.SaleItem.CATEGORY_CD))}\n")
+                append("Mobile: $mobileCount units · ₹${IndianCurrencyFormatter.format(entry.getCategoryCost(com.naseeb.salestracker.data.model.SaleItem.CATEGORY_MOBILE))}\n")
+                append("Total: ${entry.totalCount} units · ₹${IndianCurrencyFormatter.format(entry.totalSalesValue)}\n")
+                append("Ready Cash: ${entry.readyCashCount} · Finance: ${entry.totalFinance}")
+                if (entry.items.isNotEmpty()) {
+                    append("\n\nItem Breakdown:\n")
+                    entry.items.forEachIndexed { index, item ->
+                        val itemTitle = if (item.modelName.isBlank()) item.category else "${item.category} · ${item.modelName}"
+                        append("${index + 1}. $itemTitle\n")
+                        append("   Qty ${item.quantity} × ₹${IndianCurrencyFormatter.format(item.unitSaleValue)}")
+                        append(" = ₹${IndianCurrencyFormatter.format(item.lineTotal)}")
+                        val paymentLabel = item.financeProvider?.takeIf { it.isNotBlank() } ?: item.paymentMethod
+                        append(" · $paymentLabel")
+                        if (index < entry.items.lastIndex) append("\n")
+                    }
                 }
-                append("\n\nTotal: ${entry.totalCount} units · ₹${IndianCurrencyFormatter.format(entry.totalSalesValue)}")
             }
         }
         AlertDialog.Builder(requireContext())
@@ -227,21 +230,10 @@ class ViewDataFragment : Fragment() {
         binding.flDeleteConfirmOverlay.visibility = View.GONE
     }
 
-    private fun confirmDelete(entry: SalesEntry, item: com.naseeb.salestracker.data.model.SaleItem?) {
-        if (item != null && entry.items.size > 1) {
-            binding.tvDeleteConfirmTitle.setText(R.string.dialog_delete_item_title)
-            binding.tvDeleteConfirmMessage.text = getString(
-                R.string.dialog_delete_item_message,
-                item.modelName,
-                entry.shop,
-                DateFormats.formatForDisplay(entry.date)
-            )
-            pendingDeleteAction = { viewModel.deleteEntryItem(entry, item.id) }
-        } else {
-            binding.tvDeleteConfirmTitle.setText(R.string.dialog_delete_title)
-            binding.tvDeleteConfirmMessage.setText(R.string.dialog_delete_message)
-            pendingDeleteAction = { viewModel.deleteEntry(entry.id) }
-        }
+    private fun confirmDelete(entry: SalesEntry) {
+        binding.tvDeleteConfirmTitle.setText(R.string.dialog_delete_title)
+        binding.tvDeleteConfirmMessage.setText(R.string.dialog_delete_message)
+        pendingDeleteAction = { viewModel.deleteEntry(entry.id) }
         binding.flDeleteConfirmOverlay.alpha = 0f
         binding.flDeleteConfirmOverlay.visibility = View.VISIBLE
         binding.flDeleteConfirmOverlay.animate()
@@ -291,12 +283,12 @@ class ViewDataFragment : Fragment() {
                             binding.tvEmptyState.visibility = View.GONE
                             binding.rvRecords.visibility = View.VISIBLE
                             binding.llTableSummaryBar.visibility = View.VISIBLE
-                            val rowCount = state.entries.sumOf { if (it.items.isEmpty()) 1 else it.items.size }
+                            val rowCount = state.entries.size
                             val totalUnits = state.entries.sumOf { it.totalCount }
-                            val hasItemized = state.entries.any { it.items.isNotEmpty() }
-                            val totalValue = state.entries.filter { it.items.isNotEmpty() }.sumOf { it.totalSalesValue }
+                            val hasKnownValue = state.entries.any { it.hasKnownSalesValue }
+                            val totalValue = state.entries.filter { it.hasKnownSalesValue }.sumOf { it.totalSalesValue }
                             binding.tvTableSummaryCount.text = getString(R.string.table_summary_count, rowCount, totalUnits)
-                            binding.tvTableSummaryTotal.text = if (hasItemized) {
+                            binding.tvTableSummaryTotal.text = if (hasKnownValue) {
                                 getString(R.string.table_summary_total, IndianCurrencyFormatter.format(totalValue))
                             } else {
                                 getString(R.string.table_summary_total_unknown)

@@ -360,7 +360,8 @@ class SalesViewModelTest {
         viewModel.shareWhatsAppReport(targetDate)
         advanceUntilIdle()
         val shared = shareEvent.await() as UiEvent.ShareWhatsApp
-        assertTrue(shared.reportText.contains("Samsung phone"))
+        assertTrue(shared.reportText.contains("• *Mobile:* 1 unit · ₹30,000"))
+        assertTrue(shared.reportText.contains("▸ *Total:* 1 unit · *₹30,000*"))
     }
 
     @Test
@@ -812,9 +813,9 @@ class SalesViewModelTest {
         assertTrue(allShopsReport.contains("*Date:* 03-12-2026"))
         assertTrue(allShopsReport.contains("📍 *$shopA* · _03-12-2026_"))
         assertTrue(allShopsReport.contains("📍 *$shopB* · _03-12-2026_"))
-        assertTrue(allShopsReport.contains("Today Phone A"))
-        assertTrue(allShopsReport.contains("Today Phone B"))
-        assertFalse(allShopsReport.contains("Old Phone"))
+        assertTrue(allShopsReport.contains("₹20,000"))
+        assertTrue(allShopsReport.contains("₹30,000"))
+        assertFalse(allShopsReport.contains("₹10,000"))
 
         // When specific shop selected and no date filter -> only that shop and current date
         viewModel.setShopFilter(shopA)
@@ -826,9 +827,9 @@ class SalesViewModelTest {
 
         assertTrue(singleShopReport.contains("*Shop:* $shopA"))
         assertTrue(singleShopReport.contains("*Date:* 03-12-2026"))
-        assertTrue(singleShopReport.contains("Today Phone A"))
-        assertFalse(singleShopReport.contains("Today Phone B"))
-        assertFalse(singleShopReport.contains("Old Phone"))
+        assertTrue(singleShopReport.contains("₹20,000"))
+        assertFalse(singleShopReport.contains("₹30,000"))
+        assertFalse(singleShopReport.contains("₹10,000"))
 
         // When date range filter IS selected -> includes matching date range data for selected shop or all shops
         viewModel.setShopFilter("ALL")
@@ -841,8 +842,145 @@ class SalesViewModelTest {
 
         assertTrue(rangeReport.contains("*Shop:* All Shops"))
         assertTrue(rangeReport.contains("*Date Range:* 01-12-2026 - 03-12-2026"))
-        assertTrue(rangeReport.contains("Old Phone"))
-        assertTrue(rangeReport.contains("Today Phone A"))
-        assertTrue(rangeReport.contains("Today Phone B"))
+        assertTrue(rangeReport.contains("₹10,000"))
+        assertTrue(rangeReport.contains("₹20,000"))
+        assertTrue(rangeReport.contains("₹30,000"))
+        assertTrue(rangeReport.contains("*GRAND TOTAL*"))
+        assertTrue(rangeReport.contains("₹60,000"))
+    }
+
+    @Test
+    fun `horizontal row drafts update live totals and submit directly without optional model`() = runTest {
+        advanceUntilIdle()
+        viewModel.updateDate("2026-12-03")
+        viewModel.updateShop(Shops.ALL[0])
+
+        // Fill Mobile row without model and without finance (Ready Cash)
+        viewModel.updateRowDraft(SaleItem.CATEGORY_MOBILE, quantity = "2", cost = "15000")
+        // Fill CD row with finance and optional model
+        viewModel.updateRowDraft(SaleItem.CATEGORY_CD, quantity = "1", cost = "25000", financeProvider = "TVS", modelName = "LG Fridge")
+        advanceUntilIdle()
+
+        val liveForm = viewModel.uiState.value.formState
+        assertTrue(viewModel.hasUnsavedChanges())
+        assertEquals(3, liveForm.totalCount)
+        assertEquals(2, liveForm.readyCashCount)
+        assertEquals(1, liveForm.totalFinance)
+        assertEquals(1, liveForm.financeCount("TVS"))
+        assertEquals(55_000L, liveForm.totalSalesValue)
+
+        // Direct submit without calling commitRowDraft first
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val saved = repository.entries.value.single()
+        assertEquals(2, saved.items.size)
+        assertEquals("", saved.items[0].modelName)
+        assertEquals(SaleItem.PAYMENT_READY_CASH, saved.items[0].paymentMethod)
+        assertEquals("LG Fridge", saved.items[1].modelName)
+        assertEquals("TVS", saved.items[1].financeProvider)
+        assertEquals(55_000L, saved.totalSalesValue)
+        assertFalse(viewModel.hasUnsavedChanges())
+    }
+
+    @Test
+    fun `commitRowDraft stages multiple lines and startEditingRowItem updates in place`() = runTest {
+        advanceUntilIdle()
+        viewModel.updateDate("2026-12-03")
+        viewModel.updateShop(Shops.ALL[0])
+
+        viewModel.updateRowDraft(SaleItem.CATEGORY_MOBILE, quantity = "1", cost = "20000", financeProvider = "Bajaj", modelName = "Samsung")
+        assertTrue(viewModel.commitRowDraft(SaleItem.CATEGORY_MOBILE))
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.formState.items.size)
+        assertFalse(viewModel.uiState.value.formState.mobileDraft.hasAnyInput)
+
+        val staged = viewModel.uiState.value.formState.items.single()
+        viewModel.startEditingRowItem(staged)
+        viewModel.updateRowDraft(SaleItem.CATEGORY_MOBILE, cost = "22000")
+        advanceUntilIdle()
+
+        // Effective items replace instead of double counting
+        assertEquals(1, viewModel.uiState.value.formState.effectiveItems.size)
+        assertEquals(22_000L, viewModel.uiState.value.formState.totalSalesValue)
+
+        assertTrue(viewModel.commitRowDraft(SaleItem.CATEGORY_MOBILE))
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val saved = repository.entries.value.single()
+        assertEquals(1, saved.items.size)
+        assertEquals(22_000L, saved.items.single().unitSaleValue)
+    }
+
+    @Test
+    fun `incomplete row draft with missing quantity blocks submit with warning toast`() = runTest {
+        advanceUntilIdle()
+        viewModel.updateDate("2026-12-03")
+        viewModel.updateShop(Shops.ALL[0])
+        viewModel.updateRowDraft(SaleItem.CATEGORY_MOBILE, quantity = "", cost = "15000")
+
+        val toastJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val toast = toastJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.WARNING, toast.type)
+        assertTrue(repository.entries.value.isEmpty())
+    }
+
+    @Test
+    fun `blank cost is allowed and saves with unitSaleValue 0`() = runTest {
+        advanceUntilIdle()
+        viewModel.updateDate("2026-12-03")
+        viewModel.updateShop(Shops.ALL[0])
+        viewModel.updateRowDraft(SaleItem.CATEGORY_MOBILE, quantity = "2", financeProvider = "Bajaj")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.hasUnsavedChanges())
+        assertEquals(2, viewModel.uiState.value.formState.totalCount)
+        assertEquals(0L, viewModel.uiState.value.formState.totalSalesValue)
+
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val saved = repository.entries.value.single()
+        assertEquals(1, saved.items.size)
+        assertEquals(2, saved.items.single().quantity)
+        assertEquals(0L, saved.items.single().unitSaleValue)
+        assertEquals("Bajaj", saved.items.single().financeProvider)
+    }
+
+    @Test
+    fun `default quantity is 1 and selected shop stays selected after saving entry`() = runTest {
+        advanceUntilIdle()
+        val initialForm = viewModel.uiState.value.formState
+        assertEquals("1", initialForm.mobileDraft.quantity)
+        assertEquals("1", initialForm.cdDraft.quantity)
+        assertFalse(viewModel.hasUnsavedChanges())
+
+        val selectedShop = Shops.ALL[2]
+        viewModel.updateDate("2026-12-03")
+        viewModel.updateShop(selectedShop)
+        // Enter only cost on Mobile; CD stays untouched at default quantity "1"
+        viewModel.updateRowDraft(SaleItem.CATEGORY_MOBILE, cost = "18000", financeProvider = "TVS")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.hasUnsavedChanges())
+        assertEquals(1, viewModel.uiState.value.formState.effectiveItems.size)
+
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        val saved = repository.entries.value.single()
+        assertEquals(1, saved.items.single().quantity)
+        assertEquals(18_000L, saved.totalSalesValue)
+        // Shop remains selected after saving, and row quantities reset to default "1"
+        val afterSaveForm = viewModel.uiState.value.formState
+        assertEquals(selectedShop, afterSaveForm.shop)
+        assertEquals("1", afterSaveForm.mobileDraft.quantity)
+        assertEquals("1", afterSaveForm.cdDraft.quantity)
+        assertFalse(viewModel.hasUnsavedChanges())
     }
 }

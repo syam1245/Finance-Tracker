@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,7 +28,10 @@ class SaleItemTest {
         assertEquals(4, entry.totalCount)
         assertEquals(0, entry.getCategoryCount(SaleItem.CATEGORY_CD))
         assertEquals(4, entry.getCategoryCount(SaleItem.CATEGORY_MOBILE))
+        assertEquals(0L, entry.getCategoryCost(SaleItem.CATEGORY_CD))
+        assertEquals(205_000L, entry.getCategoryCost(SaleItem.CATEGORY_MOBILE))
         assertEquals(205_000L, entry.totalSalesValue)
+        assertTrue(entry.hasKnownSalesValue)
         assertEquals(1, entry.readyCashCount)
         assertEquals(3, entry.totalFinance)
         assertEquals(2, entry.getFinanceValue("Bajaj"))
@@ -47,7 +51,14 @@ class SaleItemTest {
     }
 
     @Test
-    fun `sale item validation requires meaningful and consistent payment details`() {
+    fun `sale item validation requires valid category quantity cost and consistent payment while model is optional`() {
+        val optionalModel = SalesEntry(
+            date = "2026-12-02",
+            shop = "ADMIN INFO SOLUTIONS",
+            items = listOf(SaleItem("1", SaleItem.CATEGORY_MOBILE, "", 2, 15_000, SaleItem.PAYMENT_READY_CASH))
+        )
+        assertTrue(SalesEntryValidator.validate(optionalModel).isEmpty())
+
         val entry = SalesEntry(
             date = "2026-12-02",
             shop = "ADMIN INFO SOLUTIONS",
@@ -56,7 +67,7 @@ class SaleItemTest {
 
         val codes = SalesEntryValidator.validate(entry).map { it.code }
         assertTrue(codes.contains(INVALID_ITEM_CATEGORY))
-        assertTrue(codes.contains(EMPTY_MODEL_NAME))
+        assertFalse(codes.contains(EMPTY_MODEL_NAME))
         assertTrue(codes.contains(INVALID_QUANTITY))
         assertTrue(codes.contains(INVALID_UNIT_SALE_VALUE))
         assertTrue(codes.contains(FINANCE_PROVIDER_REQUIRED))

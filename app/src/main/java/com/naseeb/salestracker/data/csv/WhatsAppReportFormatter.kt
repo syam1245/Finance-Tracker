@@ -37,32 +37,16 @@ object WhatsAppReportFormatter {
             builder.appendLine()
             builder.appendLine("📍 *${safe(entry.shop)}* · _${safe(DateFormats.formatForDisplay(entry.date))}_")
 
-            if (entry.items.isEmpty()) {
-                builder.appendLine("  • _Legacy count-only record (item details not recorded)_")
-            } else {
-                entry.items.forEachIndexed { index, item ->
-                    val paymentLabel = if (item.paymentMethod == SaleItem.PAYMENT_FINANCE) {
-                        item.financeProvider?.let(::safe) ?: "Finance"
-                    } else {
-                        item.paymentMethod
-                    }
-                    val lineValue = IndianNumberFormat.format(item.lineTotal)
-                    val valueText = if (item.quantity > 1) {
-                        "₹$lineValue (₹${IndianNumberFormat.format(item.unitSaleValue)} ea)"
-                    } else {
-                        "₹$lineValue"
-                    }
-                    builder.appendLine("  ${index + 1}. *${safe(item.modelName)}* (${safe(item.category)} × ${item.quantity})")
-                    builder.appendLine("      $valueText · ${safe(paymentLabel)}")
-                }
-                builder.appendLine()
-            }
-
             val cdCount = entry.getCategoryCount(SaleItem.CATEGORY_CD)
             val mobileCount = entry.getCategoryCount(SaleItem.CATEGORY_MOBILE)
-            val categoryText = formatCategoryBreakdown(cdCount, mobileCount)
-            val totalValueText = if (entry.items.isEmpty()) "—" else "*₹${IndianNumberFormat.format(entry.totalSalesValue)}*"
-            builder.appendLine("  ▸ *Subtotal:* ${unitLabel(entry.totalCount)}$categoryText · $totalValueText")
+            val knownValue = entry.hasKnownSalesValue
+            val cdCostText = if (knownValue) "₹${IndianNumberFormat.format(entry.getCategoryCost(SaleItem.CATEGORY_CD))}" else "—"
+            val mobileCostText = if (knownValue) "₹${IndianNumberFormat.format(entry.getCategoryCost(SaleItem.CATEGORY_MOBILE))}" else "—"
+            val totalValueText = if (knownValue) "*₹${IndianNumberFormat.format(entry.totalSalesValue)}*" else "—"
+
+            builder.appendLine("  • *CD:* ${unitLabel(cdCount)} · $cdCostText")
+            builder.appendLine("  • *Mobile:* ${unitLabel(mobileCount)} · $mobileCostText")
+            builder.appendLine("  ▸ *Total:* ${unitLabel(entry.totalCount)} · $totalValueText")
 
             val payments = buildList {
                 if (entry.readyCashCount > 0) add("Ready Cash: ${entry.readyCashCount}")
@@ -81,14 +65,15 @@ object WhatsAppReportFormatter {
             val totalMobile = sortedEntries.sumOf { it.getCategoryCount(SaleItem.CATEGORY_MOBILE) }
             val cash = sortedEntries.sumOf { it.readyCashCount }
             val finance = sortedEntries.sumOf { it.totalFinance }
-            val knownValue = sortedEntries.filter { it.items.isNotEmpty() }.sumOf { it.totalSalesValue }
-            val hasLegacy = sortedEntries.any { it.items.isEmpty() }
-            val valueSuffix = if (hasLegacy && sortedEntries.any { it.items.isNotEmpty() }) " _(itemized records)_" else ""
-            val grandValueText = if (sortedEntries.none { it.items.isNotEmpty() }) {
-                "—"
-            } else {
-                "*₹${IndianNumberFormat.format(knownValue)}*"
-            }
+            val knownEntries = sortedEntries.filter { it.hasKnownSalesValue }
+            val totalCdCost = knownEntries.sumOf { it.getCategoryCost(SaleItem.CATEGORY_CD) }
+            val totalMobileCost = knownEntries.sumOf { it.getCategoryCost(SaleItem.CATEGORY_MOBILE) }
+            val knownValue = knownEntries.sumOf { it.totalSalesValue }
+            val hasLegacy = sortedEntries.any { !it.hasKnownSalesValue }
+            val valueSuffix = if (hasLegacy && knownEntries.isNotEmpty()) " _(records with cost)_" else ""
+            val grandCdCostText = if (knownEntries.isEmpty()) "—" else "₹${IndianNumberFormat.format(totalCdCost)}"
+            val grandMobileCostText = if (knownEntries.isEmpty()) "—" else "₹${IndianNumberFormat.format(totalMobileCost)}"
+            val grandValueText = if (knownEntries.isEmpty()) "—" else "*₹${IndianNumberFormat.format(knownValue)}*"
 
             val providerTotals = providers.mapNotNull { provider ->
                 val sum = sortedEntries.sumOf { it.getFinanceValue(provider) }
@@ -102,8 +87,9 @@ object WhatsAppReportFormatter {
 
             builder.appendLine(DIVIDER)
             builder.appendLine("💰 *GRAND TOTAL*")
-            builder.appendLine("• *Units:* ${unitLabel(units)}${formatCategoryBreakdown(totalCd, totalMobile)}")
-            builder.appendLine("• *Sales Value:* $grandValueText$valueSuffix")
+            builder.appendLine("• *CD:* ${unitLabel(totalCd)} · $grandCdCostText")
+            builder.appendLine("• *Mobile:* ${unitLabel(totalMobile)} · $grandMobileCostText")
+            builder.appendLine("• *Total:* ${unitLabel(units)} · $grandValueText$valueSuffix")
             builder.appendLine("• *Payments:* Ready Cash: $cash · $financeText")
         }
 
@@ -111,14 +97,6 @@ object WhatsAppReportFormatter {
     }
 
     private fun unitLabel(count: Int): String = if (count == 1) "1 unit" else "$count units"
-
-    private fun formatCategoryBreakdown(cdCount: Int, mobileCount: Int): String {
-        val parts = buildList {
-            if (cdCount > 0) add("CD: $cdCount")
-            if (mobileCount > 0) add("Mobile: $mobileCount")
-        }
-        return if (parts.isEmpty()) "" else " (${parts.joinToString(", ")})"
-    }
 
     private fun safe(value: String): String = value.replace(Regex("[\\r\\n\\u0000-\\u001F]+"), " ").trim()
 }

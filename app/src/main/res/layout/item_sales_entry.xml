@@ -69,60 +69,7 @@
         android:focusable="true"
         android:foreground="?attr/selectableItemBackground" />
 
-    <!-- Product Type -->
-    <TextView
-        android:id="@+id/tvCategory"
-        android:layout_width="64dp"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:textColor="@color/text_main"
-        android:textSize="12.5sp"
-        android:textStyle="bold" />
-
-    <!-- Model Name -->
-    <TextView
-        android:id="@+id/tvModel"
-        android:layout_width="120dp"
-        android:layout_height="wrap_content"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:textColor="@color/text_main"
-        android:textSize="13sp"
-        android:ellipsize="end"
-        android:maxLines="1" />
-
-    <!-- Qty -->
-    <TextView
-        android:id="@+id/tvTotalCount"
-        android:layout_width="46dp"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:textColor="@color/primary_dark"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-    <!-- Unit Cost -->
-    <TextView
-        android:id="@+id/tvUnitCost"
-        android:layout_width="82dp"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:textColor="@color/text_main"
-        android:textSize="13sp" />
-
-    <!-- Payment Method / Finance Provider -->
-    <TextView
-        android:id="@+id/tvPayment"
-        android:layout_width="96dp"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:textColor="@color/accent_dark"
-        android:textSize="12.5sp"
-        android:textStyle="bold"
-        android:ellipsize="end"
-        android:maxLines="1" />
-
-    <!-- CD -->
+    <!-- CD Units -->
     <TextView
         android:id="@+id/tvCd"
         android:layout_width="48dp"
@@ -131,14 +78,52 @@
         android:textColor="@color/text_main"
         android:textSize="13sp" />
 
-    <!-- Mobile -->
+    <!-- CD Cost -->
     <TextView
-        android:id="@+id/tvMobile"
-        android:layout_width="52dp"
+        android:id="@+id/tvCdCost"
+        android:layout_width="92dp"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:textColor="@color/text_main"
         android:textSize="13sp" />
+
+    <!-- Mobile Units -->
+    <TextView
+        android:id="@+id/tvMobile"
+        android:layout_width="54dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/text_main"
+        android:textSize="13sp" />
+
+    <!-- Mobile Cost -->
+    <TextView
+        android:id="@+id/tvMobileCost"
+        android:layout_width="96dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/text_main"
+        android:textSize="13sp" />
+
+    <!-- Total Units -->
+    <TextView
+        android:id="@+id/tvTotalCount"
+        android:layout_width="76dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/text_main"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <!-- Total Amount -->
+    <TextView
+        android:id="@+id/tvTotalAmount"
+        android:layout_width="108dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textColor="@color/primary_dark"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <!-- Ready Cash -->
     <TextView

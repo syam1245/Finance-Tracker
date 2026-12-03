@@ -10,6 +10,9 @@ data class SalesEntry(
     val shop: String,
     val cd: Int = 0,
     val mobile: Int = 0,
+    val cdCost: Long = 0L,
+    val mobileCost: Long = 0L,
+    val readyCash: Int = 0,
     val financeValues: Map<String, Int> = emptyMap(),
     val items: List<SaleItem> = emptyList(),
     val isDeleted: Boolean = false,
@@ -24,11 +27,28 @@ data class SalesEntry(
     val totalCount: Int
         get() = if (items.isNotEmpty()) items.sumOf { it.quantity } else cd + mobile
 
+    val hasKnownSalesValue: Boolean
+        get() = items.isNotEmpty() || cdCost > 0L || mobileCost > 0L
+
     val totalSalesValue: Long
-        get() = items.sumOf { it.lineTotal }
+        get() = if (items.isNotEmpty()) items.sumOf { it.lineTotal } else cdCost + mobileCost
 
     val readyCashCount: Int
-        get() = items.filter { it.paymentMethod == SaleItem.PAYMENT_READY_CASH }.sumOf { it.quantity }
+        get() = if (items.isNotEmpty()) {
+            items.filter { it.paymentMethod == SaleItem.PAYMENT_READY_CASH }.sumOf { it.quantity }
+        } else {
+            readyCash
+        }
+
+    fun getCategoryCost(category: String): Long = if (items.isEmpty()) {
+        when (category) {
+            SaleItem.CATEGORY_CD -> cdCost
+            SaleItem.CATEGORY_MOBILE -> mobileCost
+            else -> 0L
+        }
+    } else {
+        items.filter { it.category.equals(category, ignoreCase = true) }.sumOf { it.lineTotal }
+    }
 
     fun getCategoryCount(category: String): Int = if (items.isEmpty()) {
         when (category) {

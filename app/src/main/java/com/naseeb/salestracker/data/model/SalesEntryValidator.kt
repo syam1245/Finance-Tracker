@@ -29,7 +29,8 @@ object SalesEntryValidator {
 
         val counts = mutableListOf(
             "cd" to entry.cd,
-            "mobile" to entry.mobile
+            "mobile" to entry.mobile,
+            "readyCash" to entry.readyCash
         )
 
         for ((field, value) in entry.getResolvedFinances()) {
@@ -44,13 +45,17 @@ object SalesEntryValidator {
             }
         }
 
+        if (entry.cdCost < 0L) {
+            errors.add(ValidationError("cdCost", Code.INVALID_UNIT_SALE_VALUE))
+        }
+        if (entry.mobileCost < 0L) {
+            errors.add(ValidationError("mobileCost", Code.INVALID_UNIT_SALE_VALUE))
+        }
+
         for ((index, item) in entry.items.withIndex()) {
             val prefix = "items[$index]"
             if (item.category != SaleItem.CATEGORY_CD && item.category != SaleItem.CATEGORY_MOBILE) {
                 errors.add(ValidationError("$prefix.category", Code.INVALID_ITEM_CATEGORY))
-            }
-            if (item.modelName.isBlank()) {
-                errors.add(ValidationError("$prefix.modelName", Code.EMPTY_MODEL_NAME))
             }
             if (item.quantity <= 0) {
                 errors.add(ValidationError("$prefix.quantity", Code.INVALID_QUANTITY))
