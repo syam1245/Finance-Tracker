@@ -1,5 +1,6 @@
 package com.naseeb.salestracker.data.csv
 
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SaleItem
 import com.naseeb.salestracker.data.model.SalesEntry
 import java.text.NumberFormat
@@ -24,7 +25,7 @@ object WhatsAppReportFormatter {
 
         for (entry in sortedEntries) {
             builder.appendLine()
-            builder.appendLine("*${safe(entry.shop)}* (${safe(entry.date)})")
+            builder.appendLine("*${safe(entry.shop)}* (${safe(DateFormats.formatForDisplay(entry.date))})")
             if (entry.items.isEmpty()) {
                 builder.appendLine("• Legacy count-only record (item details not recorded)")
             } else {

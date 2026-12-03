@@ -1,12 +1,9 @@
 package com.naseeb.salestracker.data.csv
 
 import com.naseeb.salestracker.data.model.AppSettings
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.data.model.SaleItem
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.io.PushbackReader
 import java.io.Reader
 import java.io.StringReader
@@ -58,7 +55,7 @@ object CsvCodec {
             val items = entry.items.ifEmpty { listOf(null) }
             for (item in items) {
                 val cols = mutableListOf(
-                    sanitizeForCsv(entry.date),
+                    sanitizeForCsv(DateFormats.formatForDisplay(entry.date)),
                     sanitizeForCsv(entry.shop),
                     entry.getCategoryCount(SaleItem.CATEGORY_CD).toString(),
                     entry.getCategoryCount(SaleItem.CATEGORY_MOBILE).toString(),
@@ -177,14 +174,8 @@ object CsvCodec {
             }
 
             val dateStr = desanitizeFromCsv(row[0].trim())
-            val parsedDate = try {
-                if (dateStr.contains(" ")) {
-                    val dt = LocalDateTime.parse(dateStr, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
-                    dt.toLocalDate().toString()
-                } else {
-                    LocalDate.parse(dateStr).toString()
-                }
-            } catch (e: DateTimeParseException) {
+            val parsedDate = DateFormats.parseToIsoDateOrNull(dateStr)
+            if (parsedDate == null) {
                 skipped.add(SkippedRow(lineNumber, "bad date"))
                 continue
             }

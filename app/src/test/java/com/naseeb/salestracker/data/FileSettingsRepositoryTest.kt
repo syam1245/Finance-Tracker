@@ -82,4 +82,71 @@ class FileSettingsRepositoryTest {
         assertEquals(initialSettings, repo.settings.value)
         assertEquals("user-settings", unreadableStore.fileContent)
     }
+
+    @Test
+    fun `showCalculatedSummary defaults to true and persists across reload`() = runTest {
+        val store = FakeFileStore().apply {
+            fileContent = """{"shopList":["D WEB"],"financeOptions":["Bajaj"]}"""
+        }
+        val repo = FileSettingsRepository(store)
+        repo.load()
+        assertTrue(repo.settings.value.showCalculatedSummary)
+
+        assertTrue(repo.setShowCalculatedSummary(false))
+        assertFalse(repo.settings.value.showCalculatedSummary)
+
+        val reloaded = FileSettingsRepository(store)
+        reloaded.load()
+        assertFalse(reloaded.settings.value.showCalculatedSummary)
+
+        assertTrue(reloaded.resetToDefaults())
+        assertTrue(reloaded.settings.value.showCalculatedSummary)
+    }
+
+    @Test
+    fun `duplicate blank and last-item removals are rejected cleanly`() = runTest {
+        // Given
+        val store = FakeFileStore().apply {
+            fileContent = """{"shopList":["ONLY SHOP"],"financeOptions":["OnlyFin"]}"""
+        }
+        val repo = FileSettingsRepository(store)
+        repo.load()
+
+        // When & Then
+        assertFalse(repo.addShop("   "))
+        assertFalse(repo.addShop("only shop"))
+        assertFalse(repo.removeShop("ONLY SHOP"))
+        assertFalse(repo.removeShop("MISSING"))
+        assertFalse(repo.renameShop("ONLY SHOP", ""))
+
+        assertFalse(repo.addFinanceOption("  "))
+        assertFalse(repo.addFinanceOption("onlyfin"))
+        assertFalse(repo.removeFinanceOption("OnlyFin"))
+        assertFalse(repo.removeFinanceOption("MISSING"))
+        assertFalse(repo.renameFinanceOption("OnlyFin", " "))
+    }
+
+    @Test
+    fun `empty persisted lists fall back to defaults and redundant toggle skips disk write`() = runTest {
+        // Given
+        val store = FakeFileStore().apply {
+            fileContent = """{"shopList":[],"financeOptions":[],"showCalculatedSummary":true}"""
+        }
+        val repo = FileSettingsRepository(store)
+        repo.load()
+
+        // Then: defaults restored for empty lists
+        assertEquals(AppSettings.DEFAULT_SHOPS, repo.settings.value.shopList)
+        assertEquals(AppSettings.DEFAULT_FINANCE_OPTIONS, repo.settings.value.financeOptions)
+
+        // When: setting same value does not write
+        val writesBefore = store.writeCount
+        assertTrue(repo.setShowCalculatedSummary(true))
+        assertEquals(writesBefore, store.writeCount)
+
+        // When: save fails on IO error, memory stays unchanged
+        store.shouldThrowOnWrite = true
+        assertFalse(repo.save(repo.settings.value.copy(showCalculatedSummary = false)))
+        assertTrue(repo.settings.value.showCalculatedSummary)
+    }
 }

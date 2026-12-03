@@ -24,6 +24,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.button.MaterialButton
 import com.naseeb.salestracker.R
 import com.naseeb.salestracker.data.csv.CsvCodec
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.databinding.FragmentSettingsBinding
 import com.naseeb.salestracker.databinding.ItemSettingsRowBinding
@@ -41,6 +42,7 @@ class SettingsFragment : Fragment() {
 
     private val viewModel: SalesViewModel by activityViewModels()
     private var isRecycleBinExpanded = false
+    private var isUpdatingToggleFromState = false
 
     private val importCsvLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -56,8 +58,14 @@ class SettingsFragment : Fragment() {
                     val decoded = context.contentResolver.openInputStream(it)?.bufferedReader()?.use { reader ->
                         CsvCodec.decode(reader, knownShops, state.financeOptions)
                     }
-                    if (decoded != null) viewModel.importCsvResult(decoded)
-                } catch (_: Exception) {}
+                    if (decoded != null) {
+                        viewModel.importCsvResult(decoded)
+                    } else {
+                        viewModel.reportCsvImportReadError()
+                    }
+                } catch (_: Exception) {
+                    viewModel.reportCsvImportReadError()
+                }
             }
         }
     }
@@ -79,6 +87,16 @@ class SettingsFragment : Fragment() {
     }
 
     private fun setupButtons() {
+        binding.llShowCalculatedSummaryRow.setOnClickListener {
+            binding.switchShowCalculatedSummary.toggle()
+        }
+
+        binding.switchShowCalculatedSummary.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingToggleFromState) {
+                viewModel.setShowCalculatedSummary(isChecked)
+            }
+        }
+
         binding.btnAddShop.setOnClickListener {
             showAddShopDialog()
         }
@@ -308,7 +326,7 @@ class SettingsFragment : Fragment() {
     private fun confirmPermanentlyDelete(entry: SalesEntry) {
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.recycle_bin_delete_title)
-            .setMessage(getString(R.string.recycle_bin_delete_confirmation, entry.shop, entry.date))
+            .setMessage(getString(R.string.recycle_bin_delete_confirmation, entry.shop, DateFormats.formatForDisplay(entry.date)))
             .setPositiveButton(R.string.action_delete) { _, _ -> viewModel.permanentlyDeleteEntry(entry.id) }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
@@ -352,7 +370,7 @@ class SettingsFragment : Fragment() {
             }
             val details = TextView(requireContext()).apply {
                 text = buildString {
-                    append("${entry.date} • ${entry.shop}")
+                    append("${DateFormats.formatForDisplay(entry.date)} • ${entry.shop}")
                     if (entry.items.size == 1) {
                         val item = entry.items.first()
                         append(" • ${item.modelName} (${item.quantity})")
@@ -428,6 +446,18 @@ class SettingsFragment : Fragment() {
                         .map { it.deletedEntries }
                         .distinctUntilChanged()
                         .collect { deleted -> renderRecycleBin(deleted) }
+                }
+                launch {
+                    viewModel.uiState
+                        .map { it.showCalculatedSummary }
+                        .distinctUntilChanged()
+                        .collect { showSummary ->
+                            isUpdatingToggleFromState = true
+                            if (binding.switchShowCalculatedSummary.isChecked != showSummary) {
+                                binding.switchShowCalculatedSummary.isChecked = showSummary
+                            }
+                            isUpdatingToggleFromState = false
+                        }
                 }
             }
         }

@@ -5,13 +5,13 @@
     android:layout_height="36dp"
     android:orientation="horizontal"
     android:gravity="center"
-    android:paddingStart="8dp"
-    android:paddingEnd="8dp">
+    android:paddingStart="@dimen/tab_item_padding_horizontal"
+    android:paddingEnd="@dimen/tab_item_padding_horizontal">
 
     <ImageView
         android:id="@+id/ivTabIcon"
-        android:layout_width="16dp"
-        android:layout_height="16dp"
+        android:layout_width="15dp"
+        android:layout_height="15dp"
         android:layout_gravity="center_vertical"
         android:contentDescription="@null" />
 
@@ -20,7 +20,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
-        android:layout_marginStart="5dp"
+        android:layout_marginStart="4dp"
         android:textColor="@color/text_muted"
         android:textSize="12sp"
         android:textStyle="bold"

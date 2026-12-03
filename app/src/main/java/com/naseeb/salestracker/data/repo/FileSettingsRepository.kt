@@ -171,6 +171,12 @@ class FileSettingsRepository @Inject constructor(
         writeToStore(_settings.value.copy(financeOptions = updated))
     }
 
+    override suspend fun setShowCalculatedSummary(enabled: Boolean): Boolean = mutex.withLock {
+        if (!ensureLoaded()) return false
+        if (_settings.value.showCalculatedSummary == enabled) return true
+        writeToStore(_settings.value.copy(showCalculatedSummary = enabled))
+    }
+
     override suspend fun resetToDefaults(): Boolean = mutex.withLock {
         if (!ensureLoaded()) return false
         writeToStore(AppSettings())

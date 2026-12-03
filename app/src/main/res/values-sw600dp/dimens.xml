@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tablets and unfolded foldables (600dp+ smallest width) -->
+    <dimen name="screen_padding_horizontal">64dp</dimen>
+    <dimen name="screen_padding_vertical">16dp</dimen>
+    <dimen name="card_padding">20dp</dimen>
+    <dimen name="card_spacing">16dp</dimen>
+    <dimen name="header_padding_horizontal">24dp</dimen>
+    <dimen name="tab_item_padding_horizontal">12dp</dimen>
+    <dimen name="overlay_horizontal_margin">120dp</dimen>
+</resources>

@@ -1,10 +1,12 @@
 package com.naseeb.salestracker.ui
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.naseeb.salestracker.data.csv.CsvCodec
 import com.naseeb.salestracker.data.csv.WhatsAppReportFormatter
 import com.naseeb.salestracker.data.model.AppSettings
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.data.model.SalesEntryValidator
 import com.naseeb.salestracker.data.model.SaleItem
@@ -27,6 +29,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -48,6 +53,7 @@ sealed interface UiEvent {
     data object ScrollToTop : UiEvent
 }
 
+@Serializable
 data class FormState(
     val id: String? = null,
     val date: String = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE),
@@ -100,7 +106,8 @@ data class SalesUiState(
     val formState: FormState = FormState(),
     val activeTab: Int = 0, // 0 = Add Entry, 1 = View Data, 2 = Settings
     val shopList: List<String> = AppSettings.DEFAULT_SHOPS,
-    val financeOptions: List<String> = AppSettings.DEFAULT_FINANCE_OPTIONS
+    val financeOptions: List<String> = AppSettings.DEFAULT_FINANCE_OPTIONS,
+    val showCalculatedSummary: Boolean = true
 ) {
     val dateRangeDisplayText: String
         get() {
@@ -124,28 +131,68 @@ data class SalesUiState(
             }
         }
 
-    private fun formatDateForDisplay(isoDate: String): String {
-        return try {
-            val date = LocalDate.parse(isoDate, DateTimeFormatter.ISO_LOCAL_DATE)
-            date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-        } catch (_: Exception) {
-            isoDate
-        }
-    }
+    private fun formatDateForDisplay(isoDate: String): String = DateFormats.formatForDisplay(isoDate)
 }
 
 @HiltViewModel
 class SalesViewModel @Inject constructor(
     private val repository: SalesRepository,
     private val settingsRepository: SettingsRepository,
-    @Named("cpu") private val cpuDispatcher: CoroutineDispatcher = Dispatchers.Default
+    @Named("cpu") private val cpuDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
 
-    private val _selectedShopFilter = MutableStateFlow("ALL")
-    private val _dateRangeFilter = MutableStateFlow<Pair<String?, String?>>(null to null)
-    private val _formState = MutableStateFlow(FormState())
-    private val _activeTab = MutableStateFlow(0)
-    private var editBaselineForm: FormState? = null
+    private companion object {
+        const val KEY_FORM_STATE = "form_state"
+        const val KEY_EDIT_BASELINE = "edit_baseline"
+        const val KEY_ACTIVE_TAB = "active_tab"
+        const val KEY_SHOP_FILTER = "shop_filter"
+        const val KEY_START_DATE = "start_date_filter"
+        const val KEY_END_DATE = "end_date_filter"
+        val stateJson = Json { ignoreUnknownKeys = true }
+    }
+
+    private fun restoreFormState(key: String): FormState? {
+        val raw = savedStateHandle.get<String>(key) ?: return null
+        return try {
+            stateJson.decodeFromString<FormState>(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun persistFormState(form: FormState) {
+        savedStateHandle[KEY_FORM_STATE] = stateJson.encodeToString(form)
+    }
+
+    private fun updateFormState(transform: (FormState) -> FormState) {
+        _formState.update { current ->
+            transform(current).also(::persistFormState)
+        }
+    }
+
+    private fun setFormState(form: FormState) {
+        _formState.value = form
+        persistFormState(form)
+    }
+
+    private fun setEditBaseline(form: FormState?) {
+        editBaselineForm = form
+        savedStateHandle[KEY_EDIT_BASELINE] = form?.let { stateJson.encodeToString(it) }
+    }
+
+    private fun setActiveTabInternal(index: Int) {
+        _activeTab.value = index
+        savedStateHandle[KEY_ACTIVE_TAB] = index
+    }
+
+    private val _selectedShopFilter = MutableStateFlow(savedStateHandle.get<String>(KEY_SHOP_FILTER) ?: "ALL")
+    private val _dateRangeFilter = MutableStateFlow<Pair<String?, String?>>(
+        savedStateHandle.get<String>(KEY_START_DATE) to savedStateHandle.get<String>(KEY_END_DATE)
+    )
+    private val _formState = MutableStateFlow(restoreFormState(KEY_FORM_STATE) ?: FormState())
+    private val _activeTab = MutableStateFlow(savedStateHandle.get<Int>(KEY_ACTIVE_TAB) ?: 0)
+    private var editBaselineForm: FormState? = restoreFormState(KEY_EDIT_BASELINE)
 
     private val _uiState = MutableStateFlow(SalesUiState())
     val uiState: StateFlow<SalesUiState> = _uiState.asStateFlow()
@@ -218,7 +265,8 @@ class SalesViewModel @Inject constructor(
                     formState = form,
                     activeTab = tab,
                     shopList = currentSettings.shopList,
-                    financeOptions = currentSettings.financeOptions
+                    financeOptions = currentSettings.financeOptions,
+                    showCalculatedSummary = currentSettings.showCalculatedSummary
                 )
             }.collect { newState ->
                 _uiState.value = newState
@@ -236,30 +284,30 @@ class SalesViewModel @Inject constructor(
     }
 
     fun selectTab(index: Int) {
-        _activeTab.value = index
+        setActiveTabInternal(index)
         viewModelScope.launch {
             _events.emit(UiEvent.SwitchTab(index))
         }
     }
 
     fun updateDate(date: String) {
-        _formState.update { it.copy(date = date) }
+        updateFormState { it.copy(date = date) }
     }
 
     fun updateShop(shop: String) {
-        _formState.update { it.copy(shop = shop) }
+        updateFormState { it.copy(shop = shop) }
     }
 
     fun updateCd(value: String) {
-        _formState.update { it.copy(cd = value) }
+        updateFormState { it.copy(cd = value) }
     }
 
     fun updateMobile(value: String) {
-        _formState.update { it.copy(mobile = value) }
+        updateFormState { it.copy(mobile = value) }
     }
 
     fun updateFinance(option: String, value: String) {
-        _formState.update { current ->
+        updateFormState { current ->
             val updatedMap = current.financeMap.toMutableMap()
             updatedMap[option] = value
             current.copy(financeMap = updatedMap)
@@ -267,17 +315,17 @@ class SalesViewModel @Inject constructor(
     }
 
     fun addSaleItem(item: SaleItem) {
-        _formState.update { it.copy(items = it.items + item) }
+        updateFormState { it.copy(items = it.items + item) }
     }
 
     fun updateSaleItem(item: SaleItem) {
-        _formState.update { current ->
+        updateFormState { current ->
             current.copy(items = current.items.map { existing -> if (existing.id == item.id) item else existing })
         }
     }
 
     fun removeSaleItem(itemId: String) {
-        _formState.update { current -> current.copy(items = current.items.filterNot { it.id == itemId }) }
+        updateFormState { current -> current.copy(items = current.items.filterNot { it.id == itemId }) }
     }
 
     fun updateBajaj(value: String) = updateFinance("Bajaj", value)
@@ -289,14 +337,17 @@ class SalesViewModel @Inject constructor(
 
     fun setShopFilter(filter: String) {
         _selectedShopFilter.value = filter
+        savedStateHandle[KEY_SHOP_FILTER] = filter
     }
 
     fun setDateRangeFilter(startDate: String?, endDate: String?) {
         _dateRangeFilter.value = startDate to endDate
+        savedStateHandle[KEY_START_DATE] = startDate
+        savedStateHandle[KEY_END_DATE] = endDate
     }
 
     fun clearDateRangeFilter() {
-        _dateRangeFilter.value = null to null
+        setDateRangeFilter(null, null)
     }
 
     private fun getCleanInt(valStr: String?): Int {
@@ -440,9 +491,9 @@ class SalesViewModel @Inject constructor(
             items = entry.items,
             focusedItemId = focusedItemId
         )
-        editBaselineForm = loadedForm
-        _formState.value = loadedForm
-        _activeTab.value = 0
+        setEditBaseline(loadedForm)
+        setFormState(loadedForm)
+        setActiveTabInternal(0)
         viewModelScope.launch {
             _events.emit(UiEvent.ShowToast(toastMessage, ToastType.SUCCESS))
         }
@@ -457,9 +508,11 @@ class SalesViewModel @Inject constructor(
     }
 
     private fun resetFormFieldsInternal() {
-        editBaselineForm = null
-        _formState.value = FormState(
-            date = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        setEditBaseline(null)
+        setFormState(
+            FormState(
+                date = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            )
         )
     }
 
@@ -535,7 +588,7 @@ class SalesViewModel @Inject constructor(
             }
             val shopFilter = _selectedShopFilter.value
             val financeOptions = _uiState.value.financeOptions
-            val dateStr = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val dateStr = DateFormats.formatForDisplay(LocalDate.now())
             val shopPart = if (shopFilter == "ALL") "ALL_SHOPS" else shopFilter.replace("\\s+".toRegex(), "_")
             val filename = "DAILY_SALE_DATA_${shopPart}_$dateStr.csv"
             _events.emit(UiEvent.ExportCsv(currentEntries, financeOptions, filename))
@@ -550,7 +603,7 @@ class SalesViewModel @Inject constructor(
                 return@launch
             }
             val financeOptions = _uiState.value.financeOptions
-            val dateStr = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val dateStr = DateFormats.formatForDisplay(LocalDate.now())
             val filename = "DAILY_SALE_DATA_ALL_SHOPS_$dateStr.csv"
             _events.emit(UiEvent.ExportCsv(allActive, financeOptions, filename))
         }
@@ -576,7 +629,7 @@ class SalesViewModel @Inject constructor(
     fun importCsvText(csvText: String) {
         viewModelScope.launch {
             val knownShops = (_uiState.value.shopList + repository.entries.value.map { it.shop }).filter { it.isNotBlank() }.distinct()
-            val decodeResult = withContext(Dispatchers.Default) {
+            val decodeResult = withContext(cpuDispatcher) {
                 CsvCodec.decode(csvText, knownShops, _uiState.value.financeOptions)
             }
             handleCsvDecodeResult(decodeResult)
@@ -585,6 +638,12 @@ class SalesViewModel @Inject constructor(
 
     fun importCsvResult(decodeResult: CsvCodec.CsvDecodeResult) {
         viewModelScope.launch { handleCsvDecodeResult(decodeResult) }
+    }
+
+    fun reportCsvImportReadError() {
+        viewModelScope.launch {
+            _events.emit(UiEvent.ShowToast("Failed to read CSV file.", ToastType.DANGER))
+        }
     }
 
     private suspend fun handleCsvDecodeResult(decodeResult: CsvCodec.CsvDecodeResult) {
@@ -647,10 +706,10 @@ class SalesViewModel @Inject constructor(
             }
             if (settingsRepository.removeShop(shopName)) {
                 if (_selectedShopFilter.value.equals(shopName, ignoreCase = true)) {
-                    _selectedShopFilter.value = "ALL"
+                    setShopFilter("ALL")
                 }
                 if (_formState.value.shop.equals(shopName, ignoreCase = true)) {
-                    _formState.update { it.copy(shop = "") }
+                    updateFormState { it.copy(shop = "") }
                 }
                 _events.emit(UiEvent.ShowToast("Shop removed from list.", ToastType.SUCCESS))
             }
@@ -675,10 +734,10 @@ class SalesViewModel @Inject constructor(
                     return@launch
                 }
                 if (_selectedShopFilter.value.equals(oldName, ignoreCase = true)) {
-                    _selectedShopFilter.value = trimmedNew
+                    setShopFilter(trimmedNew)
                 }
                 if (_formState.value.shop.equals(oldName, ignoreCase = true)) {
-                    _formState.update { it.copy(shop = trimmedNew) }
+                    updateFormState { it.copy(shop = trimmedNew) }
                 }
                 _events.emit(UiEvent.ShowToast("Shop renamed successfully!", ToastType.SUCCESS))
             } else {
@@ -718,7 +777,7 @@ class SalesViewModel @Inject constructor(
                     _events.emit(UiEvent.ShowToast(message, ToastType.DANGER))
                     return@launch
                 }
-                _formState.update { form ->
+                updateFormState { form ->
                     val updatedMap = form.financeMap.toMutableMap()
                     updatedMap.remove(optionName)
                     form.copy(financeMap = updatedMap)
@@ -747,7 +806,7 @@ class SalesViewModel @Inject constructor(
                     _events.emit(UiEvent.ShowToast(message, ToastType.DANGER))
                     return@launch
                 }
-                _formState.update { form ->
+                updateFormState { form ->
                     val updatedMap = form.financeMap.toMutableMap()
                     val existingVal = updatedMap.remove(oldName)
                     if (existingVal != null) {
@@ -758,6 +817,14 @@ class SalesViewModel @Inject constructor(
                 _events.emit(UiEvent.ShowToast("Finance option renamed successfully!", ToastType.SUCCESS))
             } else {
                 _events.emit(UiEvent.ShowToast("Finance option already exists or failed to save.", ToastType.WARNING))
+            }
+        }
+    }
+
+    fun setShowCalculatedSummary(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!settingsRepository.setShowCalculatedSummary(enabled)) {
+                _events.emit(UiEvent.ShowToast("Failed to save display preference.", ToastType.DANGER))
             }
         }
     }

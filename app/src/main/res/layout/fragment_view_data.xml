@@ -8,14 +8,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingStart="@dimen/screen_padding_horizontal"
+    android:paddingTop="@dimen/screen_padding_vertical"
+    android:paddingEnd="@dimen/screen_padding_horizontal"
+    android:paddingBottom="@dimen/screen_padding_vertical">
 
     <!-- Filter Card -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        app:cardCornerRadius="14dp"
+        android:layout_marginBottom="@dimen/card_spacing"
+        app:cardCornerRadius="@dimen/card_corner_radius"
         app:cardElevation="1dp"
         app:strokeColor="@color/card_border"
         app:strokeWidth="1dp">
@@ -24,7 +27,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="@dimen/card_padding">
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.SalesTracker.TextInputLayout.Curved.Dropdown"
@@ -67,17 +70,23 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="@dimen/card_spacing"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnShareWhatsApp"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
+            android:minHeight="46dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="@string/action_share_whatsapp_short"
             android:textAllCaps="false"
             android:textSize="13sp"
@@ -93,11 +102,16 @@
             android:id="@+id/btnExportFilteredCsv"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
+            android:minHeight="46dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="@string/action_export_filtered_csv"
             android:textAllCaps="false"
             android:textColor="@color/primary_dark"
@@ -117,7 +131,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        app:cardCornerRadius="20dp"
+        app:cardCornerRadius="@dimen/card_corner_radius"
         app:cardElevation="2dp"
         app:strokeColor="@color/card_border"
         app:strokeWidth="1dp">
@@ -284,7 +298,7 @@
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvRecords"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="0dp"
                         android:layout_weight="1"
                         android:clipToPadding="false" />
@@ -327,6 +341,7 @@
                     android:id="@+id/tvTableSummaryCount"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/text_label"
@@ -350,7 +365,7 @@
         android:id="@+id/cardFooterNav"
         android:layout_width="match_parent"
         android:layout_height="44dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="@dimen/card_spacing"
         app:cardCornerRadius="22dp"
         app:cardElevation="2dp"
         app:strokeColor="@color/card_border"
@@ -442,17 +457,25 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardDeleteWarning"
+        <ScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:layout_margin="24dp"
-            app:cardBackgroundColor="@color/white"
-            app:cardCornerRadius="18dp"
-            app:cardElevation="14dp"
-            app:strokeColor="@color/danger"
-            app:strokeWidth="1.5dp">
+            android:overScrollMode="ifContentScrolls">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardDeleteWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/overlay_horizontal_margin"
+                android:layout_marginTop="24dp"
+                android:layout_marginEnd="@dimen/overlay_horizontal_margin"
+                android:layout_marginBottom="24dp"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="14dp"
+                app:strokeColor="@color/danger"
+                app:strokeWidth="1.5dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -549,6 +572,7 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </ScrollView>
     </FrameLayout>
 
 </FrameLayout>

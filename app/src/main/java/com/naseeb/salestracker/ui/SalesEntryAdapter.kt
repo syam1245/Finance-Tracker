@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.naseeb.salestracker.R
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SaleItem
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.databinding.ItemSalesEntryBinding
@@ -103,7 +104,7 @@ class SalesEntryAdapter(
         val muted = colorMuted ?: ContextCompat.getColor(context, R.color.text_muted).also { colorMuted = it }
         binding.rowLayout.setBackgroundColor(if (position % 2 == 0) white else alt)
 
-        binding.tvDate.text = entry.date
+        binding.tvDate.text = DateFormats.formatForDisplay(entry.date)
         binding.tvShop.text = entry.shop
 
         if (item != null) {

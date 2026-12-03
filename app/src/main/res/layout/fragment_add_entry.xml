@@ -6,21 +6,23 @@
     android:layout_height="match_parent"
     android:fillViewport="true"
     android:isScrollContainer="true"
-    android:clipToPadding="false"
-    android:paddingBottom="24dp">
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="@dimen/screen_padding_horizontal"
+        android:paddingTop="@dimen/screen_padding_vertical"
+        android:paddingEnd="@dimen/screen_padding_horizontal"
+        android:paddingBottom="@dimen/screen_padding_vertical">
 
         <!-- General Details Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp"
+            android:layout_marginBottom="@dimen/card_spacing"
+            app:cardCornerRadius="@dimen/card_corner_radius"
             app:cardElevation="2dp"
             app:strokeColor="@color/card_border"
             app:strokeWidth="1dp">
@@ -29,7 +31,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="@dimen/card_padding">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -113,8 +115,10 @@
                             android:id="@+id/btnLoadExistingRecord"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="36dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="36dp"
                             android:minWidth="0dp"
+                            android:maxLines="1"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
                             android:text="@string/action_load_edit"
@@ -133,8 +137,8 @@
             android:id="@+id/cardSaleItems"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp"
+            android:layout_marginBottom="@dimen/card_spacing"
+            app:cardCornerRadius="@dimen/card_corner_radius"
             app:cardElevation="2dp"
             app:strokeColor="@color/card_border"
             app:strokeWidth="1dp">
@@ -143,7 +147,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="@dimen/card_padding">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -193,12 +197,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
                     <com.google.android.material.textfield.TextInputLayout
                         style="@style/Widget.SalesTracker.TextInputLayout.Curved"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
+                        android:layout_weight="0.85"
                         android:layout_marginEnd="8dp"
                         android:hint="@string/label_quantity">
                         <com.google.android.material.textfield.TextInputEditText
@@ -214,7 +219,7 @@
                         style="@style/Widget.SalesTracker.TextInputLayout.Curved"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
+                        android:layout_weight="1.15"
                         android:hint="@string/label_unit_sale_value">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etItemUnitValue"
@@ -237,8 +242,11 @@
                         android:id="@+id/btnReadyCash"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:layout_weight="1"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="@string/payment_ready_cash"
                         android:textAllCaps="false"
                         android:textColor="@color/selector_btn_payment_text"
@@ -251,8 +259,11 @@
                         android:id="@+id/btnFinance"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:layout_weight="1"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="@string/payment_finance"
                         android:textAllCaps="false"
                         android:textColor="@color/selector_btn_payment_text"
@@ -301,8 +312,8 @@
             android:id="@+id/cardCalculatedSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp"
+            android:layout_marginBottom="@dimen/card_spacing"
+            app:cardCornerRadius="@dimen/card_corner_radius"
             app:cardElevation="2dp"
             app:strokeColor="@color/card_border"
             app:strokeWidth="1dp">
@@ -310,7 +321,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="@dimen/card_padding">
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -436,8 +447,8 @@
             android:id="@+id/cardLegacyUnits"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp"
+            android:layout_marginBottom="@dimen/card_spacing"
+            app:cardCornerRadius="@dimen/card_corner_radius"
             app:cardElevation="2dp"
             app:strokeColor="@color/card_border"
             app:strokeWidth="1dp">
@@ -446,7 +457,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="@dimen/card_padding">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -527,8 +538,8 @@
             android:id="@+id/cardLegacyFinance"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp"
+            android:layout_marginBottom="@dimen/card_spacing"
+            app:cardCornerRadius="@dimen/card_corner_radius"
             app:cardElevation="2dp"
             app:strokeColor="@color/card_border"
             app:strokeWidth="1dp">
@@ -537,7 +548,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="18dp">
+                android:padding="@dimen/card_padding">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -577,11 +588,18 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
         <!-- Buttons -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSubmit"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="52dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:text="@string/btn_commit_entry"
             android:textAllCaps="false"
             android:textSize="15sp"
@@ -597,6 +615,8 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:visibility="gone"
             android:text="@string/btn_cancel_edit"
             android:textAllCaps="false"

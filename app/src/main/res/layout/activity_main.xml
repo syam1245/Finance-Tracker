@@ -26,9 +26,9 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="12dp"
+                android:paddingStart="@dimen/header_padding_horizontal"
                 android:paddingTop="8dp"
-                android:paddingEnd="12dp"
+                android:paddingEnd="@dimen/header_padding_horizontal"
                 android:paddingBottom="8dp"
                 android:background="@color/white">
 
@@ -52,14 +52,17 @@
                 <TextView
                     android:id="@+id/tvBrandTitle"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="32dp"
                     android:layout_weight="1"
                     android:layout_marginStart="8dp"
                     android:layout_marginEnd="8dp"
-                    android:singleLine="true"
-                    android:lines="1"
-                    android:ellipsize="end"
+                    android:gravity="center_vertical"
                     android:maxLines="1"
+                    android:ellipsize="end"
+                    android:autoSizeTextType="uniform"
+                    android:autoSizeMinTextSize="11sp"
+                    android:autoSizeMaxTextSize="14sp"
+                    android:autoSizeStepGranularity="1sp"
                     android:text="@string/app_name"
                     android:textColor="@color/text_main"
                     android:textSize="14sp"
@@ -150,17 +153,25 @@
         android:focusable="true"
         android:visibility="gone">
 
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardUnsavedWarning"
+        <ScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:layout_margin="24dp"
-            app:cardBackgroundColor="@color/white"
-            app:cardCornerRadius="18dp"
-            app:cardElevation="14dp"
-            app:strokeColor="@color/warning"
-            app:strokeWidth="1.5dp">
+            android:overScrollMode="ifContentScrolls">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardUnsavedWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/overlay_horizontal_margin"
+                android:layout_marginTop="24dp"
+                android:layout_marginEnd="@dimen/overlay_horizontal_margin"
+                android:layout_marginBottom="24dp"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="14dp"
+                app:strokeColor="@color/warning"
+                app:strokeWidth="1.5dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -274,6 +285,7 @@
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        </ScrollView>
     </FrameLayout>
 
 </FrameLayout>

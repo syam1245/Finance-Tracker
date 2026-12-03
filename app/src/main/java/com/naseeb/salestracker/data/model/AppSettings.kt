@@ -5,7 +5,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class AppSettings(
     val shopList: List<String> = DEFAULT_SHOPS,
-    val financeOptions: List<String> = DEFAULT_FINANCE_OPTIONS
+    val financeOptions: List<String> = DEFAULT_FINANCE_OPTIONS,
+    val showCalculatedSummary: Boolean = true
 ) {
     companion object {
         val DEFAULT_SHOPS = listOf(

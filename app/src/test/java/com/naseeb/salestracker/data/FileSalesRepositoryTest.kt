@@ -563,4 +563,88 @@ class FileSalesRepositoryTest {
         assertFalse(repository.renameFinanceKey("Bajaj", "NewBajaj"))
         assertFalse(repository.deleteFinanceKey("Bajaj"))
     }
+
+    @Test
+    fun `update returns NotFound for missing id, Invalid for bad entry, and IoFailure on write error`() = runTest {
+        // Given
+        repo.load()
+        val existing = SalesEntry(id = "e1", date = "2026-10-06", shop = "D WEB", cd = 2)
+        repo.add(existing)
+
+        // When & Then: NotFound
+        assertEquals(SaveResult.NotFound, repo.update(existing.copy(id = "missing")))
+
+        // When & Then: Invalid
+        val invalid = existing.copy(date = "bad-date")
+        assertTrue(repo.update(invalid) is SaveResult.Invalid)
+
+        // When & Then: IoFailure keeps memory unchanged
+        fileStore.shouldThrowOnWrite = true
+        val ioRes = repo.update(existing.copy(cd = 9))
+        assertTrue(ioRes is SaveResult.IoFailure)
+        assertEquals(2, repo.entries.value.single().cd)
+    }
+
+    @Test
+    fun `deleteItem returns NotFound on unknown ids and soft-deletes single-item entry`() = runTest {
+        // Given
+        repo.load()
+        val item = SaleItem("only-1", SaleItem.CATEGORY_MOBILE, "Pixel", 1, 50_000, SaleItem.PAYMENT_READY_CASH)
+        val entry = SalesEntry(id = "e-single", date = "2026-10-06", shop = "D WEB", items = listOf(item))
+        repo.add(entry)
+
+        // When & Then
+        assertEquals(DeleteResult.NotFound, repo.deleteItem("missing", item.id))
+        assertEquals(DeleteResult.NotFound, repo.deleteItem(entry.id, "missing-item"))
+        assertEquals(DeleteResult.Deleted, repo.deleteItem(entry.id, item.id))
+        assertTrue(repo.entries.value.isEmpty())
+        assertEquals(entry.id, repo.deletedEntries.value.single().id)
+    }
+
+    @Test
+    fun `renameShop updates active and deleted entries, and fails safely on write error`() = runTest {
+        // Given
+        repo.load()
+        val active = SalesEntry(id = "a1", date = "2026-10-06", shop = "D WEB", cd = 1)
+        val deleted = SalesEntry(id = "d1", date = "2026-10-07", shop = "d web", cd = 2)
+        repo.add(active)
+        repo.add(deleted)
+        repo.delete(deleted.id)
+
+        // When
+        assertTrue(repo.renameShop("D WEB", "RENAMED HUB"))
+
+        // Then
+        assertEquals("RENAMED HUB", repo.entries.value.single().shop)
+        assertEquals("RENAMED HUB", repo.deletedEntries.value.single().shop)
+
+        // When write fails
+        fileStore.shouldThrowOnWrite = true
+        assertFalse(repo.renameShop("RENAMED HUB", "BROKEN"))
+        assertEquals("RENAMED HUB", repo.entries.value.single().shop)
+    }
+
+    @Test
+    fun `renameFinanceKey updates itemized provider and wipe IoFailure preserves entries`() = runTest {
+        // Given
+        repo.load()
+        val itemized = SalesEntry(
+            id = "it-1",
+            date = "2026-10-06",
+            shop = "D WEB",
+            items = listOf(SaleItem("s1", SaleItem.CATEGORY_MOBILE, "Vivo", 1, 20_000, SaleItem.PAYMENT_FINANCE, "Bajaj"))
+        )
+        repo.add(itemized)
+
+        // When
+        assertTrue(repo.renameFinanceKey("bajaj", "Bajaj Finserv"))
+
+        // Then
+        assertEquals("Bajaj Finserv", repo.entries.value.single().items.single().financeProvider)
+
+        // When wipe throws
+        fileStore.shouldThrowOnWrite = true
+        assertTrue(repo.wipe() is WipeResult.IoFailure)
+        assertEquals(1, repo.entries.value.size)
+    }
 }

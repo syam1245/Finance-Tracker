@@ -151,6 +151,9 @@
     <!-- Settings Screen -->
     <string name="title_settings">Settings &amp; Customization</string>
     <string name="subtitle_settings">Customize shop list, finance options, and manage records</string>
+    <string name="section_display_preferences">Display Preferences</string>
+    <string name="toggle_show_calculated_summary_title">Show Calculated Summary</string>
+    <string name="toggle_show_calculated_summary_desc">Display the live units, payments, and sales value summary card on the Entry screen</string>
     <string name="section_shop_list">Shop List</string>
     <string name="desc_shop_list">Manage shop names shown in dropdowns and filters</string>
     <string name="btn_add_shop">Add Shop</string>

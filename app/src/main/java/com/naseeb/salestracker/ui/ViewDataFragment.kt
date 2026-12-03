@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.naseeb.salestracker.R
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SalesEntry
 import com.naseeb.salestracker.databinding.FragmentViewDataBinding
 import dagger.hilt.android.AndroidEntryPoint
@@ -96,7 +97,7 @@ class ViewDataFragment : Fragment() {
             getString(R.string.details_legacy_record, entry.cd, entry.mobile, entry.totalCount, entry.totalFinance)
         } else {
             buildString {
-                append("${entry.shop} · ${entry.date}\n\n")
+                append("${entry.shop} · ${DateFormats.formatForDisplay(entry.date)}\n\n")
                 entry.items.forEachIndexed { index, item ->
                     append("${index + 1}. ${item.category} · ${item.modelName}\n")
                     append("   Qty ${item.quantity} × ₹${IndianCurrencyFormatter.format(item.unitSaleValue)}")
@@ -229,7 +230,7 @@ class ViewDataFragment : Fragment() {
                 R.string.dialog_delete_item_message,
                 item.modelName,
                 entry.shop,
-                entry.date
+                DateFormats.formatForDisplay(entry.date)
             )
             pendingDeleteAction = { viewModel.deleteEntryItem(entry, item.id) }
         } else {

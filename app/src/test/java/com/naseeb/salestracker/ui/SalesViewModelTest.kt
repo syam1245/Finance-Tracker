@@ -24,6 +24,7 @@ import org.junit.Test
 import kotlinx.coroutines.flow.first
 
 import com.naseeb.salestracker.data.repo.FileSettingsRepository
+import androidx.lifecycle.SavedStateHandle
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SalesViewModelTest {
@@ -414,7 +415,7 @@ class SalesViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(3, state.entries.size)
-        assertEquals("01/07/2026 - 30/07/2026", state.dateRangeDisplayText)
+        assertEquals("01-07-2026 - 30-07-2026", state.dateRangeDisplayText)
         assertTrue(state.entries.any { it.id == "1" })
         assertTrue(state.entries.any { it.id == "2" })
         assertTrue(state.entries.any { it.id == "3" })
@@ -504,5 +505,278 @@ class SalesViewModelTest {
         assertEquals("KOCHI HUB", saved.shop)
         assertEquals(5, saved.totalCount)
         assertEquals(500, saved.getFinanceValue("Bajaj Auto"))
+    }
+
+    @Test
+    fun `toggling calculated summary visibility updates ui state and persists`() = runTest {
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showCalculatedSummary)
+
+        viewModel.setShowCalculatedSummary(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.showCalculatedSummary)
+        assertFalse(settingsRepository.settings.value.showCalculatedSummary)
+
+        viewModel.setShowCalculatedSummary(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showCalculatedSummary)
+        assertTrue(settingsRepository.settings.value.showCalculatedSummary)
+    }
+
+    @Test
+    fun `savedStateHandle restores draft form, filters, and active tab across recreation`() = runTest {
+        val savedState = SavedStateHandle()
+        val firstVm = SalesViewModel(repository, settingsRepository, Dispatchers.Main, savedState)
+        advanceUntilIdle()
+
+        val draftItem = SaleItem("draft-1", SaleItem.CATEGORY_MOBILE, "Samsung", 2, 20_000, SaleItem.PAYMENT_READY_CASH)
+        firstVm.updateDate("2026-12-01")
+        firstVm.updateShop(Shops.ALL[0])
+        firstVm.addSaleItem(draftItem)
+        firstVm.setShopFilter(Shops.ALL[0])
+        firstVm.setDateRangeFilter("2026-12-01", "2026-12-03")
+        firstVm.selectTab(1)
+        advanceUntilIdle()
+
+        val recreatedVm = SalesViewModel(repository, settingsRepository, Dispatchers.Main, savedState)
+        advanceUntilIdle()
+
+        val restored = recreatedVm.uiState.value
+        assertEquals("2026-12-01", restored.formState.date)
+        assertEquals(Shops.ALL[0], restored.formState.shop)
+        assertEquals(listOf(draftItem), restored.formState.items)
+        assertEquals(Shops.ALL[0], restored.selectedShopFilter)
+        assertEquals("2026-12-01", restored.startDateFilter)
+        assertEquals("2026-12-03", restored.endDateFilter)
+        assertEquals(1, restored.activeTab)
+        assertTrue(recreatedVm.hasUnsavedChanges())
+    }
+
+    @Test
+    fun `reportCsvImportReadError emits danger toast`() = runTest {
+        advanceUntilIdle()
+        val eventJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.reportCsvImportReadError()
+        advanceUntilIdle()
+        val toast = eventJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.DANGER, toast.type)
+        assertEquals("Failed to read CSV file.", toast.message)
+    }
+
+    @Test
+    fun `when submitEntry has blank shop or date or invalid data, emits warning toast and saves nothing`() = runTest {
+        advanceUntilIdle()
+        // Given blank shop
+        viewModel.updateDate("2026-12-03")
+        viewModel.updateShop("   ")
+
+        // When
+        val blankToastJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        // Then
+        val blankToast = blankToastJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.WARNING, blankToast.type)
+        assertEquals("Date and Shop are required fields.", blankToast.message)
+        assertTrue(repository.entries.value.isEmpty())
+
+        // Given invalid date
+        viewModel.updateShop(Shops.ALL[0])
+        viewModel.updateDate("not-a-date")
+        val invalidToastJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.submitEntry()
+        advanceUntilIdle()
+        val invalidToast = invalidToastJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.WARNING, invalidToast.type)
+        assertEquals("Invalid entry data.", invalidToast.message)
+    }
+
+    @Test
+    fun `when submitting duplicate against legacy count-only entry or write fails, emits danger toast`() = runTest {
+        // Given existing legacy entry
+        val legacy = SalesEntry(id = "leg-1", date = "2026-12-02", shop = Shops.ALL[0], cd = 2)
+        repository.add(legacy)
+        advanceUntilIdle()
+
+        // When submitting new itemized entry for same shop & date
+        viewModel.updateDate("2026-12-02")
+        viewModel.updateShop(Shops.ALL[0])
+        viewModel.addSaleItem(SaleItem("i1", SaleItem.CATEGORY_MOBILE, "Vivo", 1, 20_000, SaleItem.PAYMENT_READY_CASH))
+        val dupToastJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.submitEntry()
+        advanceUntilIdle()
+
+        // Then
+        val dupToast = dupToastJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.DANGER, dupToast.type)
+        assertTrue(dupToast.message.contains("count-only record"))
+
+        // Given IO failure on add
+        store.shouldThrowOnWrite = true
+        viewModel.updateDate("2026-12-03")
+        val errToastJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.submitEntry()
+        advanceUntilIdle()
+        val errToast = errToastJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.DANGER, errToast.type)
+    }
+
+    @Test
+    fun `matchingExistingEntry matches case-insensitively only when not editing`() = runTest {
+        // Given
+        val existing = SalesEntry(id = "ex-1", date = "2026-12-02", shop = "D WEB", cd = 1)
+        repository.add(existing)
+        advanceUntilIdle()
+
+        // When
+        viewModel.updateDate("2026-12-02")
+        viewModel.updateShop("d web")
+        advanceUntilIdle()
+
+        // Then
+        assertEquals(existing, viewModel.uiState.value.matchingExistingEntry)
+
+        // When editing that entry
+        viewModel.editEntry(existing)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.matchingExistingEntry)
+    }
+
+    @Test
+    fun `deleting or wiping currently edited entry cancels edit mode`() = runTest {
+        // Given
+        val entry = SalesEntry(id = "ed-1", date = "2026-12-02", shop = Shops.ALL[0], cd = 2)
+        repository.add(entry)
+        advanceUntilIdle()
+        viewModel.editEntry(entry)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.formState.isEditing)
+
+        // When deleted
+        viewModel.deleteEntry(entry.id)
+        advanceUntilIdle()
+
+        // Then
+        assertFalse(viewModel.uiState.value.formState.isEditing)
+    }
+
+    @Test
+    fun `exportCsv and exportAllCsv handle empty state and format DD-MM-YYYY filename when populated`() = runTest {
+        advanceUntilIdle()
+        // When empty
+        val emptyFilterJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.exportCsv()
+        advanceUntilIdle()
+        assertEquals(ToastType.DANGER, (emptyFilterJob.await() as UiEvent.ShowToast).type)
+
+        val emptyAllJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.exportAllCsv()
+        advanceUntilIdle()
+        assertEquals(ToastType.DANGER, (emptyAllJob.await() as UiEvent.ShowToast).type)
+
+        // Given entry & shop filter
+        val shop = Shops.ALL[0]
+        repository.add(SalesEntry(id = "e1", date = "2026-12-02", shop = shop, cd = 1))
+        viewModel.setShopFilter(shop)
+        advanceUntilIdle()
+
+        // When exporting filtered CSV
+        val exportJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.exportCsv()
+        advanceUntilIdle()
+        val exportEvent = exportJob.await() as UiEvent.ExportCsv
+        val expectedToday = com.naseeb.salestracker.data.model.DateFormats.formatForDisplay(java.time.LocalDate.now())
+        assertTrue(exportEvent.filename.startsWith("DAILY_SALE_DATA_"))
+        assertTrue(exportEvent.filename.endsWith("_$expectedToday.csv"))
+    }
+
+    @Test
+    fun `importCsvText handles invalid header, empty rows, valid import, and IO failure`() = runTest {
+        advanceUntilIdle()
+        // Invalid header
+        val invalidJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.importCsvText("BAD,HEADER\n1,2\n")
+        advanceUntilIdle()
+        assertEquals(ToastType.DANGER, (invalidJob.await() as UiEvent.ShowToast).type)
+
+        // Empty valid rows
+        val emptyJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.importCsvText("DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE\n")
+        advanceUntilIdle()
+        assertEquals(ToastType.WARNING, (emptyJob.await() as UiEvent.ShowToast).type)
+
+        // Valid DD-MM-YYYY row
+        val validCsv = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE\n" +
+            "\"02-12-2026\",\"${Shops.ALL[0]}\",\"2\",\"1\",\"3\",\"1\",\"1\"\n"
+        val successJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.importCsvText(validCsv)
+        advanceUntilIdle()
+        val successToast = successJob.await() as UiEvent.ShowToast
+        assertEquals(ToastType.SUCCESS, successToast.type)
+        assertEquals(1, repository.entries.value.size)
+
+        // IO failure on repository import
+        store.shouldThrowOnWrite = true
+        val newCsv = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE\n" +
+            "\"03-12-2026\",\"${Shops.ALL[0]}\",\"1\",\"0\",\"1\",\"0\",\"0\"\n"
+        val ioFailJob = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.first() }
+        viewModel.importCsvText(newCsv)
+        advanceUntilIdle()
+        assertEquals(ToastType.DANGER, (ioFailJob.await() as UiEvent.ShowToast).type)
+    }
+
+    @Test
+    fun `open-ended date range filters format From and Until text and exclude malformed dates`() = runTest {
+        // Given
+        val shop = Shops.ALL[0]
+        repository.add(SalesEntry(id = "d1", date = "2026-07-01", shop = shop, cd = 1))
+        repository.add(SalesEntry(id = "d2", date = "2026-07-15", shop = shop, cd = 1))
+        advanceUntilIdle()
+
+        // When start-only
+        viewModel.setDateRangeFilter("2026-07-10", null)
+        advanceUntilIdle()
+        assertEquals("From 10-07-2026", viewModel.uiState.value.dateRangeDisplayText)
+        assertEquals(listOf("d2"), viewModel.uiState.value.entries.map { it.id })
+
+        // When end-only
+        viewModel.setDateRangeFilter(null, "2026-07-10")
+        advanceUntilIdle()
+        assertEquals("Until 10-07-2026", viewModel.uiState.value.dateRangeDisplayText)
+        assertEquals(listOf("d1"), viewModel.uiState.value.entries.map { it.id })
+    }
+
+    @Test
+    fun `shop and finance mutations sync filter and form and roll back settings on repository write failure`() = runTest {
+        advanceUntilIdle()
+        val targetShop = Shops.ALL[0]
+        viewModel.setShopFilter(targetShop)
+        viewModel.updateShop(targetShop)
+        advanceUntilIdle()
+
+        // When renaming shop succeeds, active filter & form shop update
+        viewModel.renameShop(targetShop, "NEW TEST SHOP")
+        advanceUntilIdle()
+        assertEquals("NEW TEST SHOP", viewModel.uiState.value.selectedShopFilter)
+        assertEquals("NEW TEST SHOP", viewModel.uiState.value.formState.shop)
+
+        // When removing that shop succeeds, filter resets to ALL and form shop clears
+        viewModel.removeShop("NEW TEST SHOP")
+        advanceUntilIdle()
+        assertEquals("ALL", viewModel.uiState.value.selectedShopFilter)
+        assertEquals("", viewModel.uiState.value.formState.shop)
+
+        // When repository write fails during renameShop / renameFinanceOption, settings roll back
+        val originalShops = settingsRepository.settings.value.shopList
+        val originalFinances = settingsRepository.settings.value.financeOptions
+        store.shouldThrowOnWrite = true
+
+        viewModel.renameShop(originalShops[0], "FAILED RENAME")
+        viewModel.renameFinanceOption(originalFinances[0], "FailedFin")
+        advanceUntilIdle()
+
+        assertEquals(originalShops, settingsRepository.settings.value.shopList)
+        assertEquals(originalFinances, settingsRepository.settings.value.financeOptions)
     }
 }

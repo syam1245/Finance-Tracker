@@ -19,8 +19,20 @@ class CsvCodecTest {
         )
         val encoded = CsvCodec.encode(listOf(entry))
         val expected = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,IDFC,HDB,TVS,POONWALA,OTHERS,TOTAL FINANCE,READY CASH,TOTAL SALES VALUE,ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER\n" +
-                "\"2026-10-06\",\"D WEB\",\"2\",\"3\",\"5\",\"1\",\"0\",\"2\",\"0\",\"0\",\"4\",\"7\",\"0\",\"0\",\"\",\"\",\"\",\"\",\"\",\"\"\n"
+                "\"06-10-2026\",\"D WEB\",\"2\",\"3\",\"5\",\"1\",\"0\",\"2\",\"0\",\"0\",\"4\",\"7\",\"0\",\"0\",\"\",\"\",\"\",\"\",\"\",\"\"\n"
         assertEquals(expected, encoded)
+    }
+
+    @Test
+    fun `decode accepts DD-MM-YYYY and rejects invalid calendar date`() {
+        val text = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE\n" +
+                "\"06-10-2026\",\"D WEB\",\"2\",\"3\",\"5\",\"1\",\"1\"\n" +
+                "\"31-02-2026\",\"D WEB\",\"1\",\"0\",\"1\",\"0\",\"0\"\n"
+        val result = CsvCodec.decode(text) as CsvCodec.CsvDecodeResult.Success
+        assertEquals(1, result.entries.size)
+        assertEquals("2026-10-06", result.entries[0].date)
+        assertEquals(1, result.skippedRows.size)
+        assertEquals("bad date", result.skippedRows[0].reason)
     }
 
     @Test
@@ -225,5 +237,54 @@ class CsvCodecTest {
 
         assertEquals(CsvCodec.CsvDecodeResult.InvalidHeader, CsvCodec.decode(trailingText))
         assertEquals(CsvCodec.CsvDecodeResult.InvalidHeader, CsvCodec.decode(quoteInUnquoted))
+    }
+
+    @Test
+    fun `when CSV is empty or has blank lines, decodes cleanly`() {
+        // Given
+        val emptyResult = CsvCodec.decode("")
+        val withBlankLines = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE\n" +
+            "\n" +
+            "\"06-10-2026\",\"D WEB\",\"1\",\"2\",\"3\",\"1\",\"1\"\n" +
+            "   \n"
+
+        // When
+        val blankResult = CsvCodec.decode(withBlankLines) as CsvCodec.CsvDecodeResult.Success
+
+        // Then
+        assertEquals(CsvCodec.CsvDecodeResult.Success(emptyList(), emptyList()), emptyResult)
+        assertEquals(1, blankResult.entries.size)
+        assertTrue(blankResult.skippedRows.isEmpty())
+    }
+
+    @Test
+    fun `when header has fewer than 6 columns or wrong leading columns, returns InvalidHeader`() {
+        assertEquals(CsvCodec.CsvDecodeResult.InvalidHeader, CsvCodec.decode("DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT\n"))
+        assertEquals(CsvCodec.CsvDecodeResult.InvalidHeader, CsvCodec.decode("DATE,SHOP,CD,MOBILE,TOTAL COUNT,TOTAL FINANCE\n"))
+    }
+
+    @Test
+    fun `when itemized CSV rows have incomplete columns or invalid item details, skips with reasons`() {
+        // Given
+        val incompleteHeader = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE,ITEM CATEGORY\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\"\n"
+        val badItemDetails = "DATE,SHOP NAME,CD,MOBILE,TOTAL COUNT,BAJAJ,TOTAL FINANCE,ITEM CATEGORY,MODEL NAME,QUANTITY,UNIT SALE VALUE,PAYMENT METHOD,FINANCE PROVIDER\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Tablet\",\"iPad\",\"1\",\"50000\",\"Ready Cash\",\"\"\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"\",\"1\",\"50000\",\"Ready Cash\",\"\"\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"0\",\"50000\",\"Ready Cash\",\"\"\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"1\",\"1000000000\",\"Ready Cash\",\"\"\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"1\",\"50000\",\"Ready Cash\",\"Bajaj\"\n" +
+            "\"06-10-2026\",\"D WEB\",\"0\",\"1\",\"1\",\"0\",\"0\",\"Mobile\",\"Galaxy\",\"1\",\"50000\",\"Finance\",\"\"\n"
+
+        // When
+        val incompleteRes = CsvCodec.decode(incompleteHeader) as CsvCodec.CsvDecodeResult.Success
+        val invalidItemRes = CsvCodec.decode(badItemDetails) as CsvCodec.CsvDecodeResult.Success
+
+        // Then
+        assertTrue(incompleteRes.entries.isEmpty())
+        assertEquals("incomplete item columns", incompleteRes.skippedRows.single().reason)
+        assertTrue(invalidItemRes.entries.isEmpty())
+        assertEquals(6, invalidItemRes.skippedRows.size)
+        assertTrue(invalidItemRes.skippedRows.all { it.reason == "invalid item details" })
     }
 }

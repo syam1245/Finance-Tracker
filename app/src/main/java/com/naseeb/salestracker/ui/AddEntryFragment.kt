@@ -31,6 +31,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.naseeb.salestracker.R
 import com.naseeb.salestracker.databinding.FragmentAddEntryBinding
+import com.naseeb.salestracker.data.model.DateFormats
 import com.naseeb.salestracker.data.model.SaleItem
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -239,14 +240,26 @@ class AddEntryFragment : Fragment() {
         currentRenderedSaleItems = visibleItems.toList()
         binding.llSaleItems.removeAllViews()
         val context = requireContext()
+        val density = resources.displayMetrics.density
+        val buttonSize = (36 * density).toInt()
+        val rowPadV = (8 * density).toInt()
+        val listTopPad = if (visibleItems.isNotEmpty()) (8 * density).toInt() else 0
+        binding.llSaleItems.setPadding(0, listTopPad, 0, 0)
+        val rippleAttr = android.util.TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleAttr, true)
+        val textMainColor = androidx.core.content.ContextCompat.getColor(context, R.color.text_main)
         for (item in visibleItems) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, 12, 0, 12)
+                setPadding(0, rowPadV, 0, rowPadV)
             }
             val details = TextView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * density).toInt()
+                }
+                textSize = 13.5f
+                setTextColor(textMainColor)
                 text = buildString {
                     append("${item.quantity} × ${item.modelName} · ₹${item.unitSaleValue}")
                     append(" · ${item.paymentMethod}")
@@ -254,17 +267,21 @@ class AddEntryFragment : Fragment() {
                 }
             }
             val edit = android.widget.ImageButton(context).apply {
+                layoutParams = LinearLayout.LayoutParams(buttonSize, buttonSize)
                 setImageResource(R.drawable.ic_edit)
                 contentDescription = context.getString(R.string.action_edit_item_description, item.modelName)
-                setBackgroundResource(android.R.color.transparent)
+                setBackgroundResource(rippleAttr.resourceId)
+                scaleType = android.widget.ImageView.ScaleType.CENTER
                 setOnClickListener {
                     populateEditorForItem(item, scrollToField = true)
                 }
             }
             val delete = android.widget.ImageButton(context).apply {
+                layoutParams = LinearLayout.LayoutParams(buttonSize, buttonSize)
                 setImageResource(R.drawable.ic_delete)
                 contentDescription = context.getString(R.string.action_remove_item_description, item.modelName)
-                setBackgroundResource(android.R.color.transparent)
+                setBackgroundResource(rippleAttr.resourceId)
+                scaleType = android.widget.ImageView.ScaleType.CENTER
                 setOnClickListener {
                     if (editingSaleItemId == item.id) {
                         resetSaleItemEditor()
@@ -606,14 +623,24 @@ class AddEntryFragment : Fragment() {
         val shopList: List<String>,
         val financeOptions: List<String>,
         val allEntries: List<com.naseeb.salestracker.data.model.SalesEntry>,
-        val matchingExistingEntry: com.naseeb.salestracker.data.model.SalesEntry?
+        val matchingExistingEntry: com.naseeb.salestracker.data.model.SalesEntry?,
+        val showCalculatedSummary: Boolean
     )
 
     private fun observeUiState() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState
-                    .map { FormSubState(it.formState, it.shopList, it.financeOptions, it.allEntries, it.matchingExistingEntry) }
+                    .map {
+                        FormSubState(
+                            it.formState,
+                            it.shopList,
+                            it.financeOptions,
+                            it.allEntries,
+                            it.matchingExistingEntry,
+                            it.showCalculatedSummary
+                        )
+                    }
                     .distinctUntilChanged()
                     .collect { subState ->
                         val form = subState.formState
@@ -637,7 +664,7 @@ class AddEntryFragment : Fragment() {
                             }
                         }
 
-                        setTextIfDifferent(binding.etEntryDate, form.date)
+                        setTextIfDifferent(binding.etEntryDate, DateFormats.formatForDisplay(form.date))
                         setTextIfDifferent(binding.actvShopName, form.shop)
                         setTextIfDifferent(binding.etCdCount, form.cd)
                         setTextIfDifferent(binding.etMobileCount, form.mobile)
@@ -653,7 +680,8 @@ class AddEntryFragment : Fragment() {
                         binding.etTotalFinance.setText(form.totalFinance.toString())
                         val legacyEntry = form.isEditing && form.items.isEmpty()
                         binding.cardSaleItems.visibility = if (legacyEntry) View.GONE else View.VISIBLE
-                        binding.cardCalculatedSummary.visibility = if (legacyEntry) View.GONE else View.VISIBLE
+                        binding.cardCalculatedSummary.visibility =
+                            if (!legacyEntry && subState.showCalculatedSummary) View.VISIBLE else View.GONE
                         binding.cardLegacyUnits.visibility = if (legacyEntry) View.VISIBLE else View.GONE
                         binding.cardLegacyFinance.visibility = if (legacyEntry) View.VISIBLE else View.GONE
                         val cdCount = form.items.filter { it.category == SaleItem.CATEGORY_CD }.sumOf { it.quantity }

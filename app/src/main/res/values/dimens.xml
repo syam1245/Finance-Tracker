@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compact & standard phones (< 400dp width) -->
+    <dimen name="screen_padding_horizontal">12dp</dimen>
+    <dimen name="screen_padding_vertical">12dp</dimen>
+    <dimen name="card_padding">14dp</dimen>
+    <dimen name="card_spacing">12dp</dimen>
+    <dimen name="card_corner_radius">16dp</dimen>
+    <dimen name="header_padding_horizontal">12dp</dimen>
+    <dimen name="tab_item_padding_horizontal">6dp</dimen>
+    <dimen name="overlay_horizontal_margin">20dp</dimen>
+</resources>

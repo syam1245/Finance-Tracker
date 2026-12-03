@@ -14,5 +14,6 @@ interface SettingsRepository {
     suspend fun addFinanceOption(name: String): Boolean
     suspend fun removeFinanceOption(name: String): Boolean
     suspend fun renameFinanceOption(oldName: String, newName: String): Boolean
+    suspend fun setShowCalculatedSummary(enabled: Boolean): Boolean
     suspend fun resetToDefaults(): Boolean
 }
